@@ -153,6 +153,8 @@ build_abi() {
         --disable-postproc \
         --disable-avfilter \
         --disable-network \
+        --disable-vulkan \
+        --disable-hwaccels \
         --disable-everything \
         --enable-protocol=file,pipe \
         --enable-demuxer=mov,matroska,mp3,wav,aac,flac,ogg,mpegts,avi,image2 \

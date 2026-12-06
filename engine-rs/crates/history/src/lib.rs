@@ -1383,14 +1383,26 @@ mod tests {
         )
         .unwrap();
         assert!(proj.assets.get(asset_id).is_some());
-        assert!(proj.composition(comp_id).unwrap().layer_by_id(layer_id).is_some());
+        assert!(proj
+            .composition(comp_id)
+            .unwrap()
+            .layer_by_id(layer_id)
+            .is_some());
 
         hist.undo(&mut proj).unwrap();
         assert!(proj.assets.get(asset_id).is_none());
-        assert!(proj.composition(comp_id).unwrap().layer_by_id(layer_id).is_none());
+        assert!(proj
+            .composition(comp_id)
+            .unwrap()
+            .layer_by_id(layer_id)
+            .is_none());
 
         hist.redo(&mut proj).unwrap();
         assert!(proj.assets.get(asset_id).is_some());
-        assert!(proj.composition(comp_id).unwrap().layer_by_id(layer_id).is_some());
+        assert!(proj
+            .composition(comp_id)
+            .unwrap()
+            .layer_by_id(layer_id)
+            .is_some());
     }
 }
