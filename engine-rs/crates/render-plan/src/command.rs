@@ -201,6 +201,7 @@ pub struct ShaderSourceEntry {
 }
 
 // SAFETY: Pointers always reference `'static` UTF-8 shader slices embedded via `include_str!`.
+unsafe impl Send for ShaderSourceEntry {}
 unsafe impl Sync for ShaderSourceEntry {}
 
 /// Non-owning static slice of all registered GLSL ES 3.0 shader programs.

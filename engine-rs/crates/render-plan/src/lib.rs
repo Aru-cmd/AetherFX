@@ -66,8 +66,7 @@ pub fn build_composition_plan(
     let render_scale = render_width as f32 / comp_w as f32;
 
     // AE-aligned pixel space: origin top-left (0, 0), +X right, +Y down.
-    let comp_proj =
-        Mat4::orthographic_rh(0.0, comp_w as f32, comp_h as f32, 0.0, -2000.0, 2000.0);
+    let comp_proj = Mat4::orthographic_rh(0.0, comp_w as f32, comp_h as f32, 0.0, -2000.0, 2000.0);
     let fullscreen_mvp = Mat4::from_scale(Vec3::new(2.0, 2.0, 1.0));
 
     let mut commands = Vec::with_capacity(comp.layers.len() * 4 + 4);

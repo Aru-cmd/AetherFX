@@ -928,10 +928,9 @@ fn translate_ui_command(
             let before = new_effects.len();
             new_effects.retain(|e| e.id != fx_uuid);
             if new_effects.len() == before {
-                return Err(EditDomainError::PropertyError(format!(
-                    "effect {fx_uuid} not found"
-                ))
-                .into());
+                return Err(
+                    EditDomainError::PropertyError(format!("effect {fx_uuid} not found")).into(),
+                );
             }
             Ok(EditCommand::UpdateEffects {
                 comp_id: comp_uuid,
