@@ -40,7 +40,9 @@ jobs:
           workspaces: engine-rs
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Build Rust FFI .so for Android API 28+ (arm64-v8a & armeabi-v7a)
         working-directory: engine-rs

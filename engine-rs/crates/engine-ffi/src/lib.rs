@@ -118,11 +118,13 @@ mod tests {
             let h = engine_create();
             assert!(!h.is_null());
 
-            let mut caps = CapabilityFlags::default();
-            caps.total_ram_mb = 8192;
-            caps.has_fp16_fbo = 1;
-            caps.has_compute_shader = 1;
-            caps.max_hw_decoders = 8;
+            let caps = CapabilityFlags {
+                total_ram_mb: 8192,
+                has_fp16_fbo: 1,
+                has_compute_shader: 1,
+                max_hw_decoders: 8,
+                ..Default::default()
+            };
             engine_set_capabilities(h, caps);
 
             let stored = engine_get_capabilities(h);
