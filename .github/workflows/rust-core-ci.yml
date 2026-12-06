@@ -1,0 +1,45 @@
+name: Rust Core CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "engine-rs/**"
+      - ".github/workflows/rust-core-ci.yml"
+  pull_request:
+    paths:
+      - "engine-rs/**"
+      - ".github/workflows/rust-core-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine-rs
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine-rs
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy lints
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Rust Core unit tests
+        run: cargo test --workspace --verbose
+
+      - name: Verify cbindgen header generation
+        run: |
+          cargo install cbindgen --locked
+          cbindgen --config crates/engine-ffi/cbindgen.toml --crate aether-engine-ffi --output /tmp/engine_ffi_gen.h crates/engine-ffi
+          head -n 40 /tmp/engine_ffi_gen.h

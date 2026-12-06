@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core-types",
+    "crates/render-plan",
+    "crates/engine-ffi",
+]
+
+[workspace.package]
+version = "0.0.1-alpha"
+edition = "2021"
+license = "GPL-3.0-or-later"
+authors = ["ryzaru"]
+
+[workspace.dependencies]
+glam = { version = "0.29", features = ["serde"] }
+parking_lot = "0.12"
+serde = { version = "1.0", features = ["derive"] }
+uuid = { version = "1.11", features = ["v4", "serde"] }

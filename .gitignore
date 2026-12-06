@@ -1,0 +1,28 @@
+# Rust
+/engine-rs/target/
+**/*.rs.bk
+
+# C++ / CMake
+/platform-hal/build/
+.cxx/
+*.o
+*.a
+*.so
+!android/**/jniLibs/**/*.so
+
+# Android / Gradle
+/android/.gradle/
+/android/build/
+/android/**/build/
+/android/local.properties
+*.apk
+*.aab
+*.iml
+.idea/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+__pycache__/
+*.pyc
