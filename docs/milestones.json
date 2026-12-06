@@ -48,12 +48,12 @@
         {
           "id": 2,
           "text": "cbindgen engine_ffi.h sinkron via CI diff -u (enum prefixed) & C++ ASan/UBSan test lulus",
-          "done": false
+          "done": true
         },
         {
           "id": 3,
           "text": "APK Debug (minSdk 28, 16KB page aligned) build sukses di GitHub Actions",
-          "done": false
+          "done": true
         },
         {
           "id": 4,
