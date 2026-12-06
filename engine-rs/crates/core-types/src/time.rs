@@ -28,10 +28,18 @@ impl TimeUs {
     }
 
     /// Exact frame index to microsecond timestamp using rational FPS.
+    /// Uses ceiling division so `to_frame_floor(from_frame(f, fps), fps) == f`
+    /// holds without off-by-one truncation drift for all rational frame rates.
     #[inline]
     pub fn from_frame(frame_idx: i64, fps: Rational) -> Self {
         debug_assert!(fps.num > 0 && fps.den > 0);
-        let us = (frame_idx as i128 * fps.den as i128 * 1_000_000i128) / fps.num as i128;
+        let num = frame_idx as i128 * fps.den as i128 * 1_000_000i128;
+        let den = fps.num as i128;
+        let us = if num >= 0 {
+            (num as u128).div_ceil(den as u128) as i128
+        } else {
+            num / den
+        };
         Self(us as i64)
     }
 
