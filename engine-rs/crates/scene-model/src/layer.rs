@@ -195,7 +195,7 @@ pub enum LayerSource {
     Adjustment,
     Camera25D {
         fov_deg: AnimatableProperty<f32>,
-        point_of_interest: Option<PositionProp>,
+        point_of_interest: Option<Box<PositionProp>>,
     },
 }
 

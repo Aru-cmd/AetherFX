@@ -246,7 +246,7 @@ mod tests {
             "Cam",
             LayerSource::Camera25D {
                 fov_deg: AnimatableProperty::new_static("camera.fov", None, 50.0),
-                point_of_interest: Some(PositionProp::combined([540.0, 960.0, 0.0])),
+                point_of_interest: Some(Box::new(PositionProp::combined([540.0, 960.0, 0.0]))),
             },
             1,
             TimeUs::ZERO,
