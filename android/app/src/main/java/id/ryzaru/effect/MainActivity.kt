@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -28,6 +30,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +47,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import id.ryzaru.effect.bridge.DeviceCapabilities
 import id.ryzaru.effect.bridge.DeviceCapabilityProbe
 import id.ryzaru.effect.bridge.EngineSession
+import id.ryzaru.effect.bridge.uniffi.RgbaDto
+import id.ryzaru.effect.bridge.uniffi.UiEditCommand
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -112,6 +117,11 @@ private fun Fase0DebugViewport() {
     }
 
     val session = sessionResult.getOrThrow()
+    val stateVersion by session.stateVersion.collectAsState()
+    val rootCompId = remember(session) { session.uiEngine.getRootCompId() }
+    val timeline = remember(session, rootCompId, stateVersion) {
+        session.uiEngine.getTimelineSnapshot(rootCompId)
+    }
     var activeTier by remember { mutableIntStateOf(session.applyCapabilities(baseCaps)) }
     var fps by remember { mutableFloatStateOf(0f) }
 
@@ -202,6 +212,69 @@ private fun Fase0DebugViewport() {
                     checked = forceOverride,
                     onCheckedChange = { forceOverride = it }
                 )
+            }
+            Text(
+                text = "UniFFI State v${timeline.stateVersion} · Layers: ${timeline.layers.size} · Magnetic: ${if (timeline.magneticPrimaryTrack) "ON" else "OFF"}",
+                color = Color(0xFF93C5FD),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val btnPad = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                OutlinedButton(
+                    contentPadding = btnPad,
+                    onClick = {
+                        runCatching {
+                            val idx = timeline.layers.size
+                            session.uiEngine.dispatchCommand(
+                                UiEditCommand.AddSolidLayer(
+                                    compId = rootCompId,
+                                    name = "Solid ${idx + 1}",
+                                    trackIndex = 0,
+                                    inPointUs = idx * 2_000_000L,
+                                    outPointUs = (idx + 1) * 2_000_000L,
+                                    color = RgbaDto(0.32f, 0.56f, 0.98f, 1.0f),
+                                )
+                            )
+                        }
+                    }
+                ) {
+                    Text("+ Solid")
+                }
+                OutlinedButton(
+                    contentPadding = btnPad,
+                    onClick = {
+                        runCatching {
+                            session.uiEngine.dispatchCommand(
+                                UiEditCommand.SetCompMagnetic(
+                                    compId = rootCompId,
+                                    magnetic = !timeline.magneticPrimaryTrack,
+                                )
+                            )
+                        }
+                    }
+                ) {
+                    Text(if (timeline.magneticPrimaryTrack) "Magnet ON" else "Magnet OFF")
+                }
+                OutlinedButton(
+                    contentPadding = btnPad,
+                    enabled = timeline.canUndo,
+                    onClick = { runCatching { session.uiEngine.undo() } }
+                ) {
+                    Text("Undo")
+                }
+                OutlinedButton(
+                    contentPadding = btnPad,
+                    enabled = timeline.canRedo,
+                    onClick = { runCatching { session.uiEngine.redo() } }
+                ) {
+                    Text("Redo")
+                }
             }
         }
     }

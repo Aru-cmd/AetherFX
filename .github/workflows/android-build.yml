@@ -75,6 +75,19 @@ jobs:
           readelf -d ../android/core-bridge/src/main/jniLibs/arm64-v8a/libaether_engine_ffi.so | grep -F "(SONAME)" | grep -F "[libaether_engine_ffi.so]"
           readelf -d ../android/core-bridge/src/main/jniLibs/armeabi-v7a/libaether_engine_ffi.so | grep -F "(SONAME)" | grep -F "[libaether_engine_ffi.so]"
 
+      - name: Generate Kotlin UniFFI Bindings (ADR-003)
+        working-directory: engine-rs
+        run: |
+          rm -rf ../android/core-bridge/src/main/uniffiGen
+          mkdir -p ../android/core-bridge/src/main/uniffiGen
+          cargo run -p aether-uniffi-bindgen -- generate \
+            --library ../android/core-bridge/src/main/jniLibs/arm64-v8a/libaether_engine_ffi.so \
+            --language kotlin \
+            --out-dir ../android/core-bridge/src/main/uniffiGen \
+            --config crates/engine-ffi/uniffi.toml \
+            --no-format
+          test -f ../android/core-bridge/src/main/uniffiGen/id/ryzaru/effect/bridge/uniffi/aether_engine_ffi.kt
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -105,6 +118,16 @@ jobs:
             echo "ERROR: Unexpected x86/x86_64 native libs packaged in APK!"
             exit 1
           fi
+          echo "=== Verifying 16KB ELF LOAD alignment on all arm64-v8a .so libs (ADR-007) ==="
+          for lib in libaether_engine_ffi.so libaether_jni.so libjnidispatch.so; do
+            unzip -p "$APK_PATH" "lib/arm64-v8a/${lib}" > "/tmp/${lib}"
+            echo "--- ${lib} ---"
+            readelf -lW "/tmp/${lib}" | grep -E "Type|LOAD"
+            if readelf -lW "/tmp/${lib}" | awk '$1 == "LOAD" {print $NF}' | grep -Ex "0x1000|0x2000"; then
+              echo "ERROR: ${lib} has <16KB ELF alignment on arm64-v8a!"
+              exit 1
+            fi
+          done
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

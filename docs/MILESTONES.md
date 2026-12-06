@@ -47,7 +47,7 @@
 ## M1 (Fase 1 · `v0.1`) — MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End)
 **Progress:** `[----------------] 0% (0/4)` · **Spec:** [`docs/plan/spec_02_scene_graph_animation.md`](../docs/plan/spec_02_scene_graph_animation.md)
 
-### ⬜ S03 — Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI (`pending`)
+### 🚧 S03 — Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI (`in_progress`)
 - [ ] scene-model: Project, Composition (Magnetic toggle), LayerSource, Mat4 + Separated Dimensions
 - [ ] animation: Cubic Bezier Newton-Raphson + AE Speed/Influence + Spatial Tangents
 - [ ] history: Command + Inverse Delta Undo/Redo + arc-swap Immutable Snapshot + Mozilla UniFFI UI bridge

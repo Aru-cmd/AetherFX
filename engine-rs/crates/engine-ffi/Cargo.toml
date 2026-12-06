@@ -9,6 +9,13 @@ name = "aether_engine_ffi"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
+aether-animation = { path = "../animation" }
 aether-core-types = { path = "../core-types" }
+aether-history = { path = "../history" }
 aether-render-plan = { path = "../render-plan" }
+aether-scene-model = { path = "../scene-model" }
+arc-swap.workspace = true
 parking_lot.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true
+uuid.workspace = true

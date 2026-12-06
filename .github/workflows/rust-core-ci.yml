@@ -45,3 +45,14 @@ jobs:
           cargo install cbindgen --locked
           cbindgen --config crates/engine-ffi/cbindgen.toml --crate aether-engine-ffi --output /tmp/engine_ffi_gen.h crates/engine-ffi
           diff -u ../platform-hal/include/engine_ffi.h /tmp/engine_ffi_gen.h
+
+      - name: Verify Mozilla UniFFI Kotlin binding generation
+        run: |
+          cargo build -p aether-engine-ffi
+          cargo run -p aether-uniffi-bindgen -- generate \
+            --library target/debug/libaether_engine_ffi.so \
+            --language kotlin \
+            --out-dir /tmp/uniffi-kt \
+            --config crates/engine-ffi/uniffi.toml \
+            --no-format
+          test -f /tmp/uniffi-kt/id/ryzaru/effect/bridge/uniffi/aether_engine_ffi.kt

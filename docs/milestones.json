@@ -72,7 +72,7 @@
         {
           "id": "S03",
           "title": "Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI",
-          "status": "pending",
+          "status": "in_progress",
           "tasks": [
             "scene-model: Project, Composition (Magnetic toggle), LayerSource, Mat4 + Separated Dimensions",
             "animation: Cubic Bezier Newton-Raphson + AE Speed/Influence + Spatial Tangents",

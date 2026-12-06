@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "id.ryzaru.effect.bridge.uniffi"
+cdylib_name = "aether_engine_ffi"
+disable_java_cleaner = true

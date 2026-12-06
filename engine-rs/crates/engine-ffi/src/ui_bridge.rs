@@ -1,0 +1,773 @@
+use std::sync::Arc;
+
+use aether_animation::{InterpolationType, Keyframe};
+use aether_core_types::TimeUs;
+use aether_history::{EditCommand, EditDomainError};
+use aether_scene_model::{Layer, LayerSource, PositionProp};
+use thiserror::Error;
+use uuid::Uuid;
+
+use crate::core::EngineCore;
+use crate::EngineHandle;
+
+#[derive(Debug, Error, uniffi::Error)]
+pub enum EditError {
+    #[error("invalid UUID: {value}")]
+    InvalidUuid { value: String },
+    #[error("edit failed: {reason}")]
+    Domain { reason: String },
+}
+
+impl From<EditDomainError> for EditError {
+    fn from(err: EditDomainError) -> Self {
+        Self::Domain {
+            reason: err.to_string(),
+        }
+    }
+}
+
+#[uniffi::export(with_foreign)]
+pub trait StateChangeCallback: Send + Sync {
+    fn on_state_changed(&self, state_version: i64);
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct Vec3Dto {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+impl Vec3Dto {
+    fn from_arr(v: [f32; 3]) -> Self {
+        Self {
+            x: v[0],
+            y: v[1],
+            z: v[2],
+        }
+    }
+
+    fn into_arr(self) -> [f32; 3] {
+        [self.x, self.y, self.z]
+    }
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct RgbaDto {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl RgbaDto {
+    fn into_arr(self) -> [f32; 4] {
+        [self.r, self.g, self.b, self.a]
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum UiInterpolation {
+    Hold,
+    Linear,
+    CubicBezier {
+        out_x: f32,
+        out_y: f32,
+        in_x: f32,
+        in_y: f32,
+    },
+    AeTemporalEase {
+        out_speed: f64,
+        out_influence: f64,
+        in_speed: f64,
+        in_influence: f64,
+    },
+}
+
+impl From<UiInterpolation> for InterpolationType {
+    fn from(val: UiInterpolation) -> Self {
+        match val {
+            UiInterpolation::Hold => Self::Hold,
+            UiInterpolation::Linear => Self::Linear,
+            UiInterpolation::CubicBezier {
+                out_x,
+                out_y,
+                in_x,
+                in_y,
+            } => Self::CubicBezier {
+                out_x,
+                out_y,
+                in_x,
+                in_y,
+            },
+            UiInterpolation::AeTemporalEase {
+                out_speed,
+                out_influence,
+                in_speed,
+                in_influence,
+            } => Self::AeTemporalEase {
+                out_speed,
+                out_influence,
+                in_speed,
+                in_influence,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum UiEditCommand {
+    SetCompMagnetic {
+        comp_id: String,
+        magnetic: bool,
+    },
+    AddSolidLayer {
+        comp_id: String,
+        name: String,
+        track_index: i32,
+        in_point_us: i64,
+        out_point_us: i64,
+        color: RgbaDto,
+    },
+    DeleteLayer {
+        comp_id: String,
+        layer_id: String,
+    },
+    MoveLayer {
+        comp_id: String,
+        layer_id: String,
+        new_track_index: i32,
+        new_in_point_us: i64,
+    },
+    TrimLayer {
+        comp_id: String,
+        layer_id: String,
+        new_in_point_us: i64,
+        new_out_point_us: i64,
+    },
+    SplitLayer {
+        comp_id: String,
+        layer_id: String,
+        split_time_us: i64,
+    },
+    DuplicateLayer {
+        comp_id: String,
+        layer_id: String,
+    },
+    SetLayerPosition {
+        comp_id: String,
+        layer_id: String,
+        position: Vec3Dto,
+        keyframe_time_us: Option<i64>,
+        easing: UiInterpolation,
+    },
+    SetLayerScale {
+        comp_id: String,
+        layer_id: String,
+        scale: Vec3Dto,
+        keyframe_time_us: Option<i64>,
+        easing: UiInterpolation,
+    },
+    SetLayerRotation {
+        comp_id: String,
+        layer_id: String,
+        rotation: Vec3Dto,
+        keyframe_time_us: Option<i64>,
+        easing: UiInterpolation,
+    },
+    SetLayerOpacity {
+        comp_id: String,
+        layer_id: String,
+        opacity: f32,
+        keyframe_time_us: Option<i64>,
+        easing: UiInterpolation,
+    },
+    SetSeparatedPosition {
+        comp_id: String,
+        layer_id: String,
+        separated: bool,
+    },
+    RemoveKeyframe {
+        comp_id: String,
+        layer_id: String,
+        property_name: String,
+        keyframe_id: String,
+    },
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TimelineLayerSummary {
+    pub layer_id: String,
+    pub name: String,
+    pub layer_kind: String,
+    pub track_index: i32,
+    pub in_point_us: i64,
+    pub out_point_us: i64,
+    pub visible: bool,
+    pub locked: bool,
+    pub keyframe_times_us: Vec<i64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TimelineReadModel {
+    pub state_version: i64,
+    pub comp_id: String,
+    pub comp_name: String,
+    pub width: i32,
+    pub height: i32,
+    pub fps_num: i32,
+    pub fps_den: i32,
+    pub duration_us: i64,
+    pub magnetic_primary_track: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub layers: Vec<TimelineLayerSummary>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct KeyframeSummaryDto {
+    pub keyframe_id: String,
+    pub time_us: i64,
+    pub interp_kind: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LayerInspectorReadModel {
+    pub state_version: i64,
+    pub layer_id: String,
+    pub name: String,
+    pub track_index: i32,
+    pub visible: bool,
+    pub blend_mode_index: i32,
+    pub position_separated: bool,
+    pub anchor: Vec3Dto,
+    pub position: Vec3Dto,
+    pub scale: Vec3Dto,
+    pub rotation: Vec3Dto,
+    pub opacity: f32,
+    pub position_keyframes: Vec<KeyframeSummaryDto>,
+    pub scale_keyframes: Vec<KeyframeSummaryDto>,
+    pub rotation_keyframes: Vec<KeyframeSummaryDto>,
+    pub opacity_keyframes: Vec<KeyframeSummaryDto>,
+}
+
+#[derive(uniffi::Object)]
+pub struct AetherEngine {
+    pub(crate) core: Arc<EngineCore>,
+}
+
+#[uniffi::export]
+impl AetherEngine {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            core: Arc::new(EngineCore::new()),
+        })
+    }
+
+    /// Creates a C-ABI `*mut EngineHandle` sharing the exact same `Arc<EngineCore>` for
+    /// C++ RenderHAL (`NativeSession`). Must be released via `engine_destroy`.
+    pub fn create_render_handle(&self) -> i64 {
+        let handle = Box::new(EngineHandle {
+            core: Arc::clone(&self.core),
+        });
+        Box::into_raw(handle) as usize as i64
+    }
+
+    pub fn get_state_version(&self) -> i64 {
+        self.core.snapshot.load().state_version
+    }
+
+    pub fn get_root_comp_id(&self) -> String {
+        self.core.snapshot.load().project.root_comp_id.to_string()
+    }
+
+    pub fn begin_transaction(&self, label: String) {
+        self.core.editor.lock().history.begin_transaction(label);
+    }
+
+    pub fn commit_transaction(&self) -> i64 {
+        let result = self.core.mutate(|ctrl| {
+            ctrl.history.commit_transaction();
+            Ok(())
+        });
+        result.unwrap_or_else(|_| self.get_state_version())
+    }
+
+    pub fn cancel_transaction(&self) -> Result<i64, EditError> {
+        self.core.mutate(|ctrl| {
+            ctrl.history.cancel_transaction(&mut ctrl.project)?;
+            Ok(())
+        })
+    }
+
+    pub fn undo(&self) -> Result<i64, EditError> {
+        self.core.mutate(|ctrl| {
+            ctrl.history.undo(&mut ctrl.project)?;
+            Ok(())
+        })
+    }
+
+    pub fn redo(&self) -> Result<i64, EditError> {
+        self.core.mutate(|ctrl| {
+            ctrl.history.redo(&mut ctrl.project)?;
+            Ok(())
+        })
+    }
+
+    pub fn dispatch_command(&self, cmd: UiEditCommand) -> Result<i64, EditError> {
+        self.core.mutate(|ctrl| {
+            let domain_cmd = translate_ui_command(&ctrl.project, cmd)?;
+            ctrl.history.execute(&mut ctrl.project, domain_cmd)?;
+            Ok(())
+        })
+    }
+
+    pub fn get_timeline_snapshot(&self, comp_id: String) -> Result<TimelineReadModel, EditError> {
+        let uuid = parse_uuid(&comp_id)?;
+        let snap = self.core.snapshot.load();
+        let comp = snap
+            .project
+            .composition(uuid)
+            .ok_or(EditDomainError::CompNotFound(uuid))?;
+
+        let layers = comp
+            .layers
+            .iter()
+            .map(|layer| TimelineLayerSummary {
+                layer_id: layer.id.to_string(),
+                name: layer.name.clone(),
+                layer_kind: layer.source.kind_label().to_owned(),
+                track_index: layer.track_index,
+                in_point_us: layer.in_point_us.0,
+                out_point_us: layer.out_point_us.0,
+                visible: layer.visible,
+                locked: layer.locked,
+                keyframe_times_us: collect_layer_keyframe_times_comp(layer),
+            })
+            .collect();
+
+        Ok(TimelineReadModel {
+            state_version: snap.state_version,
+            comp_id: comp.id.to_string(),
+            comp_name: comp.name.clone(),
+            width: comp.width as i32,
+            height: comp.height as i32,
+            fps_num: comp.fps.num as i32,
+            fps_den: comp.fps.den as i32,
+            duration_us: comp.effective_duration_us().0,
+            magnetic_primary_track: comp.magnetic_primary_track,
+            can_undo: snap.can_undo,
+            can_redo: snap.can_redo,
+            layers,
+        })
+    }
+
+    pub fn get_layer_inspector(
+        &self,
+        layer_id: String,
+        time_us: i64,
+    ) -> Result<LayerInspectorReadModel, EditError> {
+        let uuid = parse_uuid(&layer_id)?;
+        let snap = self.core.snapshot.load();
+        let (_, layer) = snap
+            .project
+            .find_layer(uuid)
+            .ok_or(EditDomainError::LayerNotFound(uuid))?;
+
+        let local_t = layer.comp_to_local_time(TimeUs(time_us));
+        let tr = &layer.transform;
+
+        let position_keyframes = match &tr.position {
+            PositionProp::Combined(prop) => summarize_keyframes(layer, prop.keyframes()),
+            PositionProp::Separated { x, y, z } => {
+                let mut out = summarize_keyframes(layer, x.keyframes());
+                out.extend(summarize_keyframes(layer, y.keyframes()));
+                out.extend(summarize_keyframes(layer, z.keyframes()));
+                out.sort_by_key(|k| k.time_us);
+                out
+            }
+        };
+
+        Ok(LayerInspectorReadModel {
+            state_version: snap.state_version,
+            layer_id: layer.id.to_string(),
+            name: layer.name.clone(),
+            track_index: layer.track_index,
+            visible: layer.visible,
+            blend_mode_index: i32::from(layer.blend_mode as u8),
+            position_separated: tr.position.is_separated(),
+            anchor: Vec3Dto::from_arr(tr.anchor.evaluate(local_t)),
+            position: Vec3Dto::from_arr(tr.position.evaluate(local_t)),
+            scale: Vec3Dto::from_arr(tr.scale.evaluate(local_t)),
+            rotation: Vec3Dto::from_arr(tr.rotation.evaluate(local_t)),
+            opacity: tr.opacity.evaluate(local_t),
+            position_keyframes,
+            scale_keyframes: summarize_keyframes(layer, tr.scale.keyframes()),
+            rotation_keyframes: summarize_keyframes(layer, tr.rotation.keyframes()),
+            opacity_keyframes: summarize_keyframes(layer, tr.opacity.keyframes()),
+        })
+    }
+
+    pub fn register_state_listener(&self, cb: Arc<dyn StateChangeCallback>) {
+        self.core.register_listener(cb);
+    }
+
+    pub fn clear_state_listeners(&self) {
+        self.core.clear_listeners();
+    }
+}
+
+fn parse_uuid(raw: &str) -> Result<Uuid, EditError> {
+    Uuid::parse_str(raw).map_err(|_| EditError::InvalidUuid {
+        value: raw.to_owned(),
+    })
+}
+
+fn interp_label(interp: InterpolationType) -> &'static str {
+    match interp {
+        InterpolationType::Hold => "hold",
+        InterpolationType::Linear => "linear",
+        InterpolationType::CubicBezier { .. } => "cubic_bezier",
+        InterpolationType::AeTemporalEase { .. } => "ae_temporal_ease",
+    }
+}
+
+fn summarize_keyframes<T>(layer: &Layer, kfs: &[Keyframe<T>]) -> Vec<KeyframeSummaryDto> {
+    kfs.iter()
+        .map(|kf| KeyframeSummaryDto {
+            keyframe_id: kf.id.to_string(),
+            time_us: layer.local_to_comp_time(kf.time_us).0,
+            interp_kind: interp_label(kf.interp).to_owned(),
+        })
+        .collect()
+}
+
+fn collect_layer_keyframe_times_comp(layer: &Layer) -> Vec<i64> {
+    let tr = &layer.transform;
+    let mut times: Vec<i64> = Vec::new();
+    for kf in tr.anchor.keyframes() {
+        times.push(layer.local_to_comp_time(kf.time_us).0);
+    }
+    match &tr.position {
+        PositionProp::Combined(prop) => {
+            for kf in prop.keyframes() {
+                times.push(layer.local_to_comp_time(kf.time_us).0);
+            }
+        }
+        PositionProp::Separated { x, y, z } => {
+            for kf in x.keyframes() {
+                times.push(layer.local_to_comp_time(kf.time_us).0);
+            }
+            for kf in y.keyframes() {
+                times.push(layer.local_to_comp_time(kf.time_us).0);
+            }
+            for kf in z.keyframes() {
+                times.push(layer.local_to_comp_time(kf.time_us).0);
+            }
+        }
+    }
+    for kf in tr.scale.keyframes() {
+        times.push(layer.local_to_comp_time(kf.time_us).0);
+    }
+    for kf in tr.rotation.keyframes() {
+        times.push(layer.local_to_comp_time(kf.time_us).0);
+    }
+    for kf in tr.opacity.keyframes() {
+        times.push(layer.local_to_comp_time(kf.time_us).0);
+    }
+    times.sort_unstable();
+    times.dedup();
+    times
+}
+
+fn translate_ui_command(
+    project: &aether_scene_model::Project,
+    cmd: UiEditCommand,
+) -> Result<EditCommand, EditError> {
+    match cmd {
+        UiEditCommand::SetCompMagnetic { comp_id, magnetic } => Ok(EditCommand::SetCompMagnetic {
+            comp_id: parse_uuid(&comp_id)?,
+            magnetic,
+        }),
+        UiEditCommand::AddSolidLayer {
+            comp_id,
+            name,
+            track_index,
+            in_point_us,
+            out_point_us,
+            color,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = Layer::new(
+                name,
+                LayerSource::Solid {
+                    color: color.into_arr(),
+                    width: comp.width,
+                    height: comp.height,
+                },
+                track_index,
+                TimeUs(in_point_us),
+                TimeUs(out_point_us),
+            );
+            Ok(EditCommand::AddLayer {
+                comp_id: comp_uuid,
+                layer: Box::new(layer),
+                insert_index: None,
+            })
+        }
+        UiEditCommand::DeleteLayer { comp_id, layer_id } => Ok(EditCommand::DeleteLayer {
+            comp_id: parse_uuid(&comp_id)?,
+            layer_id: parse_uuid(&layer_id)?,
+        }),
+        UiEditCommand::MoveLayer {
+            comp_id,
+            layer_id,
+            new_track_index,
+            new_in_point_us,
+        } => Ok(EditCommand::MoveLayer {
+            comp_id: parse_uuid(&comp_id)?,
+            layer_id: parse_uuid(&layer_id)?,
+            new_track_index,
+            new_in_point_us: TimeUs(new_in_point_us),
+        }),
+        UiEditCommand::TrimLayer {
+            comp_id,
+            layer_id,
+            new_in_point_us,
+            new_out_point_us,
+        } => Ok(EditCommand::TrimLayer {
+            comp_id: parse_uuid(&comp_id)?,
+            layer_id: parse_uuid(&layer_id)?,
+            new_in_point_us: TimeUs(new_in_point_us),
+            new_out_point_us: TimeUs(new_out_point_us),
+        }),
+        UiEditCommand::SplitLayer {
+            comp_id,
+            layer_id,
+            split_time_us,
+        } => Ok(EditCommand::SplitLayer {
+            comp_id: parse_uuid(&comp_id)?,
+            layer_id: parse_uuid(&layer_id)?,
+            split_time_us: TimeUs(split_time_us),
+            new_right_layer_id: Uuid::new_v4(),
+        }),
+        UiEditCommand::DuplicateLayer { comp_id, layer_id } => Ok(EditCommand::DuplicateLayer {
+            comp_id: parse_uuid(&comp_id)?,
+            layer_id: parse_uuid(&layer_id)?,
+            new_layer_id: Uuid::new_v4(),
+        }),
+        UiEditCommand::SetLayerPosition {
+            comp_id,
+            layer_id,
+            position,
+            keyframe_time_us,
+            easing,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut tr = layer.transform.clone();
+            let pos_arr = position.into_arr();
+            let interp: InterpolationType = easing.into();
+            match &mut tr.position {
+                PositionProp::Combined(prop) => {
+                    if let Some(t_comp) = keyframe_time_us {
+                        let local_t = layer.comp_to_local_time(TimeUs(t_comp));
+                        prop.upsert_keyframe(Keyframe::new(local_t, pos_arr, interp));
+                    } else {
+                        prop.static_value = pos_arr;
+                    }
+                }
+                PositionProp::Separated { x, y, z } => {
+                    if let Some(t_comp) = keyframe_time_us {
+                        let local_t = layer.comp_to_local_time(TimeUs(t_comp));
+                        x.upsert_keyframe(Keyframe::new(local_t, pos_arr[0], interp));
+                        y.upsert_keyframe(Keyframe::new(local_t, pos_arr[1], interp));
+                        z.upsert_keyframe(Keyframe::new(local_t, pos_arr[2], interp));
+                    } else {
+                        x.static_value = pos_arr[0];
+                        y.static_value = pos_arr[1];
+                        z.static_value = pos_arr[2];
+                    }
+                }
+            }
+            Ok(EditCommand::UpdateTransform {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_transform: Box::new(tr),
+            })
+        }
+        UiEditCommand::SetLayerScale {
+            comp_id,
+            layer_id,
+            scale,
+            keyframe_time_us,
+            easing,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut tr = layer.transform.clone();
+            let arr = scale.into_arr();
+            if let Some(t_comp) = keyframe_time_us {
+                let local_t = layer.comp_to_local_time(TimeUs(t_comp));
+                tr.scale
+                    .upsert_keyframe(Keyframe::new(local_t, arr, easing.into()));
+            } else {
+                tr.scale.static_value = arr;
+            }
+            Ok(EditCommand::UpdateTransform {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_transform: Box::new(tr),
+            })
+        }
+        UiEditCommand::SetLayerRotation {
+            comp_id,
+            layer_id,
+            rotation,
+            keyframe_time_us,
+            easing,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut tr = layer.transform.clone();
+            let arr = rotation.into_arr();
+            if let Some(t_comp) = keyframe_time_us {
+                let local_t = layer.comp_to_local_time(TimeUs(t_comp));
+                tr.rotation
+                    .upsert_keyframe(Keyframe::new(local_t, arr, easing.into()));
+            } else {
+                tr.rotation.static_value = arr;
+            }
+            Ok(EditCommand::UpdateTransform {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_transform: Box::new(tr),
+            })
+        }
+        UiEditCommand::SetLayerOpacity {
+            comp_id,
+            layer_id,
+            opacity,
+            keyframe_time_us,
+            easing,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut tr = layer.transform.clone();
+            let clamped = opacity.clamp(0.0, 1.0);
+            if let Some(t_comp) = keyframe_time_us {
+                let local_t = layer.comp_to_local_time(TimeUs(t_comp));
+                tr.opacity
+                    .upsert_keyframe(Keyframe::new(local_t, clamped, easing.into()));
+            } else {
+                tr.opacity.static_value = clamped;
+            }
+            Ok(EditCommand::UpdateTransform {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_transform: Box::new(tr),
+            })
+        }
+        UiEditCommand::SetSeparatedPosition {
+            comp_id,
+            layer_id,
+            separated,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut tr = layer.transform.clone();
+            tr.position = if separated {
+                tr.position.to_separated(TimeUs::ZERO)
+            } else {
+                tr.position.to_combined(TimeUs::ZERO)
+            };
+            Ok(EditCommand::UpdateTransform {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_transform: Box::new(tr),
+            })
+        }
+        UiEditCommand::RemoveKeyframe {
+            comp_id,
+            layer_id,
+            property_name,
+            keyframe_id,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let kf_uuid = parse_uuid(&keyframe_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut tr = layer.transform.clone();
+            let removed = match property_name.as_str() {
+                "position" => match &mut tr.position {
+                    PositionProp::Combined(prop) => prop.remove_keyframe_by_id(kf_uuid).is_some(),
+                    PositionProp::Separated { x, y, z } => {
+                        x.remove_keyframe_by_id(kf_uuid).is_some()
+                            || y.remove_keyframe_by_id(kf_uuid).is_some()
+                            || z.remove_keyframe_by_id(kf_uuid).is_some()
+                    }
+                },
+                "scale" => tr.scale.remove_keyframe_by_id(kf_uuid).is_some(),
+                "rotation" => tr.rotation.remove_keyframe_by_id(kf_uuid).is_some(),
+                "opacity" => tr.opacity.remove_keyframe_by_id(kf_uuid).is_some(),
+                "anchor" => tr.anchor.remove_keyframe_by_id(kf_uuid).is_some(),
+                other => {
+                    return Err(EditDomainError::PropertyError(format!(
+                        "unknown property: {other}"
+                    ))
+                    .into());
+                }
+            };
+            if !removed {
+                return Err(EditDomainError::PropertyError(format!(
+                    "keyframe {kf_uuid} not found on {property_name}"
+                ))
+                .into());
+            }
+            Ok(EditCommand::UpdateTransform {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_transform: Box::new(tr),
+            })
+        }
+    }
+}

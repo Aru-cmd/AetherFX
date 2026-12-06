@@ -10,6 +10,7 @@ android {
 
     defaultConfig {
         minSdk = 28
+        consumerProguardFiles("consumer-rules.pro")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -29,6 +30,12 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            java.srcDir("src/main/uniffiGen")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -41,5 +48,7 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    api(libs.kotlinx.coroutines.core)
+    api("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
     testImplementation(libs.junit)
 }

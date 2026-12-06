@@ -296,11 +296,15 @@ struct NativeSession {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_id_ryzaru_effect_bridge_EngineSession_nativeCreate(JNIEnv*, jobject) {
+Java_id_ryzaru_effect_bridge_EngineSession_nativeCreate(
+    JNIEnv*, jobject, jlong engine_handle_ptr
+) {
     auto* session = new NativeSession();
-    session->engine = engine_create();
+    session->engine = engine_handle_ptr != 0
+        ? reinterpret_cast<EngineHandle*>(static_cast<uintptr_t>(engine_handle_ptr))
+        : engine_create();
     session->start_loop();
-    LOGI("AetherFX NativeSession created");
+    LOGI("AetherFX NativeSession created (shared=%d)", engine_handle_ptr != 0 ? 1 : 0);
     return reinterpret_cast<jlong>(session);
 }
 

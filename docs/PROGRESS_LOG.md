@@ -10,3 +10,4 @@
 - **[2026-12-06 18:36]** Gate `M0.2` (cbindgen engine_ffi.h sinkron via CI diff -u (enum prefixed) & C++ ASan/UBSan test lulus) → **`done`**
 - **[2026-12-06 18:36]** Gate `M0.3` (APK Debug (minSdk 28, 16KB page aligned) build sukses di GitHub Actions) → **`done`**
 - **[2026-12-06 20:31]** Gate `M0.4` (SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di ASUS Max Pro M1 (Android 9)) → **`done`**
+- **[2026-12-06 20:46]** Sprint `S03` (Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI) → **`in_progress`** — Starting Sprint 03: scene-model, animation, history, arc-swap & UniFFI
