@@ -5,7 +5,7 @@
   "license": "GPL-3.0",
   "architecture": "Hybrid (Rust Core AE-Superset [arc-swap + UniFFI + cbindgen] + Thin C++20 Platform HAL + Kotlin Compose)",
   "active_milestone": "M1",
-  "active_sprint": "S04",
+  "active_sprint": "S05",
   "milestones": [
     {
       "id": "M0",
@@ -82,7 +82,7 @@
         {
           "id": "S04",
           "title": "effect-registry (ae_match_name), render-plan & 10 Clean-Room Core GLSL Shaders",
-          "status": "in_progress",
+          "status": "done",
           "tasks": [
             "effect-registry with canonical ae_match_name, typed param schema & single shader_id source (include_str!)",
             "10 Clean-Room GLSL 300 es shaders (BCS, Gaussian, Glow, ChromaKey, MotionTile, Vignette, RGBSplit, Shake, Sharpen, Exposure)",

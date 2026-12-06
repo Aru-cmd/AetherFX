@@ -1,8 +1,8 @@
 # AetherFX — Milestone & Sprint Tracker
 
 > **Package ID:** `id.ryzaru.effect` | **Min SDK:** `28 (Android 9+)` | **License:** `GPL-3.0`
-> **Active Focus:** Milestone **`M1`** · Sprint **`S04`**
-> **Overall Sprints:** `[###-------------] 17% (3/18)` · **Verification Gates:** `[####------------] 25% (4/16)`
+> **Active Focus:** Milestone **`M1`** · Sprint **`S05`**
+> **Overall Sprints:** `[####------------] 22% (4/18)` · **Verification Gates:** `[####------------] 25% (4/16)`
 
 *(Auto-generated from `docs/milestones.json` via `python3 scripts/milestone.py render` — jangan edit manual.)*
 
@@ -13,7 +13,7 @@
 | ID | Versi | Milestone | Sprints | Gates | Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **M0** | `v0.0-alpha` | Pondasi Monorepo Hybrid, C-ABI, RenderHAL GLES3 & CI | `2/2` | `4/4` | [`spec_01_foundation_abi_hal.md`](plan/spec_01_foundation_abi_hal.md) |
-| **M1** | `v0.1` | MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End) | `1/4` | `0/3` | [`spec_02_scene_graph_animation.md`](plan/spec_02_scene_graph_animation.md) |
+| **M1** | `v0.1` | MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End) | `2/4` | `0/3` | [`spec_02_scene_graph_animation.md`](plan/spec_02_scene_graph_animation.md) |
 | **M2** | `v0.3` | Porsi KineMaster (NLE Video Panjang, Audio Studio & Text Pro) | `0/3` | `0/2` | [`spec_03_media_audio_export.md`](plan/spec_03_media_audio_export.md) |
 | **M3** | `v0.5` | Porsi Alight Motion Core (Graph Editor, Text Animator, Compositing & 60+ Clean-Room Shaders) | `0/4` | `0/2` | [`spec_04_motion_compositing_presets.md`](plan/spec_04_motion_compositing_presets.md) |
 | **M4** | `v0.7` | Porsi CapCut (1-Tap .aefxpreset, Transitions, Templates & Speed Curves) | `0/1` | `0/2` | [`spec_04_motion_compositing_presets.md`](plan/spec_04_motion_compositing_presets.md) |
@@ -45,17 +45,17 @@
 - [x] **Gate M0.4:** SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di ASUS Max Pro M1 (Android 9)
 
 ## M1 (Fase 1 · `v0.1`) — MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End)
-**Progress:** `[####------------] 25% (1/4)` · **Spec:** [`docs/plan/spec_02_scene_graph_animation.md`](../docs/plan/spec_02_scene_graph_animation.md)
+**Progress:** `[########--------] 50% (2/4)` · **Spec:** [`docs/plan/spec_02_scene_graph_animation.md`](../docs/plan/spec_02_scene_graph_animation.md)
 
 ### ✅ S03 — Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI (`done`)
 - [x] scene-model: Project, Composition (Magnetic toggle), LayerSource, Mat4 + Separated Dimensions
 - [x] animation: Cubic Bezier Newton-Raphson + AE Speed/Influence + Spatial Tangents
 - [x] history: Command + Inverse Delta Undo/Redo + arc-swap Immutable Snapshot + Mozilla UniFFI UI bridge
 
-### 🚧 S04 — effect-registry (ae_match_name), render-plan & 10 Clean-Room Core GLSL Shaders (`in_progress`)
-- [ ] effect-registry with canonical ae_match_name, typed param schema & single shader_id source (include_str!)
-- [ ] 10 Clean-Room GLSL 300 es shaders (BCS, Gaussian, Glow, ChromaKey, MotionTile, Vignette, RGBSplit, Shake, Sharpen, Exposure)
-- [ ] render-plan culling, Mat4 hierarchy, Typed Resource Handle & ping-pong FBO allocator + cached GL uniform locations
+### ✅ S04 — effect-registry (ae_match_name), render-plan & 10 Clean-Room Core GLSL Shaders (`done`)
+- [x] effect-registry with canonical ae_match_name, typed param schema & single shader_id source (include_str!)
+- [x] 10 Clean-Room GLSL 300 es shaders (BCS, Gaussian, Glow, ChromaKey, MotionTile, Vignette, RGBSplit, Shake, Sharpen, Exposure)
+- [x] render-plan culling, Mat4 hierarchy, Typed Resource Handle & ping-pong FBO allocator + cached GL uniform locations
 
 ### ⬜ S05 — UnifiedTimeline Compose v1, Viewport Gizmos & QuickInspector (`pending`)
 - [ ] ViewportCanvas + touch drag/pinch/rotate gizmos + snap guides
