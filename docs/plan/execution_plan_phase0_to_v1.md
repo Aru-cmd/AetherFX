@@ -1,8 +1,17 @@
-# Master Execution Plan: Fase 0 → v1.0 (End-to-End)
+# [SUPERSEDED — ARCHIVE] Master Execution Plan: Fase 0 → v1.0
 
-Dokumen ini adalah rencana eksekusi teknis rinci dari hari pertama (**Fase 0**) sampai rilis penuh (**Fase 5 / v1.0**) berdasarkan:
-- Arsitektur di **[master_architecture_blueprint.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/master_architecture_blueprint.md)**
-- Peta kode acuan di **[reference_codebases.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/reference_codebases.md)**
+> [!WARNING]
+> **DOKUMEN ARSIP (SUPERSEDED):** Jangan gunakan dokumen ini sebagai acuan aktif atau estimasi kalender (estimasi minggu di bawah terlalu optimis untuk solo dev).
+> Gunakan dokumen aktif berikut sebagai sumber kebenaran tunggal:
+> - **Status & Tracker Aktif:** [`../MILESTONES.md`](../MILESTONES.md) (`docs/milestones.json`)
+> - **Keputusan Arsitektur (ADR):** [`../DECISIONS.md`](../DECISIONS.md)
+> - **Spec Teknis Detail:** [`plan_index.md`](plan_index.md) → `spec_01` s.d. `spec_05`
+
+---
+
+Dokumen awal (arsip):
+- Arsitektur di **[master_architecture_blueprint.md](master_architecture_blueprint.md)**
+- Peta kode acuan di **[reference_codebases.md](reference_codebases.md)**
 
 ```mermaid
 flowchart LR

@@ -2,10 +2,15 @@
 
 Dokumen ini menjadi peta acuan cepat ke dua repositori open-source yang sudah di-clone lokal di folder `scratch/` percakapan ini, supaya saat masuk ke setiap fase implementasi kita tahu persis **file & baris mana yang perlu dicek**, **apa yang diambil**, dan **apa yang tidak boleh ditiru**.
 
-> [!NOTE]
-> **Lokasi Clone Lokal (Persisted Scratch):**
-> - **LibreCuts:** `/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts`
-> - **Open-Motion:** `/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion`
+> [!CAUTION]
+> **ATURAN WAJIB CLEAN-ROOM (ADR-002):**
+> `Open-Motion` mencantumkan audit 315 definisi efek dari APK Alight Motion 5.0.273 (proprietary). **DILARANG menyalin kode GLSL shader dari `Open-Motion` ke AetherFX** karena label GPL tidak melegalisasi kode proprietary pihak ketiga.
+> Gunakan `Open-Motion` **HANYA** sebagai referensi **UX mobile, nama/kategori efek populer, parameter UI, dan pola optimasi arsitektur** (FBO cache, adaptive preview, template slots). Seluruh shader AetherFX wajib ditulis **100% clean-room**.
+
+### Cara Mengambil Clone Referensi Lokal (Pinned Commit SHA)
+Jalankan `bash scripts/fetch_references.sh` — script akan meng-clone ke `third_party/reference/` (sudah di-gitignore) tepat pada commit SHA terkunci agar nomor baris di bawah selalu akurat:
+- **LibreCuts:** `a510390371fae96f0b44b833c941213bba8f3570` → `third_party/reference/LibreCuts`
+- **Open-Motion:** `4fc967517492d4d84dbfa431c9f11695bdaec537` → `third_party/reference/Open-Motion`
 
 ---
 
@@ -18,14 +23,14 @@ Dokumen ini menjadi peta acuan cepat ke dua repositori open-source yang sudah di
 
 | Area / Fitur | File Lokal | Apa yang Dipelajari / Diadaptasi |
 | :--- | :--- | :--- |
-| **Background Export Service** | [ExportService.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/services/ExportService.kt) | Pola Foreground Service Android (notification progress, wake/cancel handling) untuk render jangka panjang |
-| **Proxy Video Generator** | [ProxyGenerationService.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/services/ProxyGenerationService.kt) | Alur pembuatan proxy scrubbing resolusi rendah di background untuk footage berat/reverse |
-| **Audio Waveform & Beat** | [AudioWaveformExtractor.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/utils/AudioWaveformExtractor.kt) & [AudioAnalyzer.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/utils/AudioAnalyzer.kt) | Ekstraksi peak waveform & analisis audio untuk beat markers di timeline |
-| **Subtitle `.srt` Parser** | [SubtitleParser.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/utils/SubtitleParser.kt) | Parsing file `.srt` lokal menjadi daftar cue timed untuk text layer |
-| **Local Font Manager** | [FontManager.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/utils/FontManager.kt) | Scanning & manajemen file font `.ttf`/`.otf` lokal di Android |
-| **Media & File Picker** | [MediaPickerBottomSheet.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/customviews/MediaPickerBottomSheet.kt) & [CustomFileExplorerBottomSheet.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/customviews/CustomFileExplorerBottomSheet.kt) | Pola UX pemilih media/file lokal ramah Android Scoped Storage (API 28+) |
-| **Timeline & Trim Gestures** | [TrackTrimView.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/customviews/TrackTrimView.kt) & [TimeRulerView.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/customviews/TimeRulerView.kt) | Interaksi sentuh trim handle & skala ruler timeline |
-| **FFmpeg Hardware Fallback** | [FFmpegRenderEngine.kt](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/services/FFmpegRenderEngine.kt) | Cek pola fallback `h264_mediacodec` → software encoding & deteksi error log FFmpeg |
+| **Background Export Service** | [ExportService.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/services/ExportService.kt) | Pola Foreground Service Android (notification progress, wake/cancel handling) untuk render jangka panjang |
+| **Proxy Video Generator** | [ProxyGenerationService.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/services/ProxyGenerationService.kt) | Alur pembuatan proxy scrubbing resolusi rendah di background untuk footage berat/reverse |
+| **Audio Waveform & Beat** | [AudioWaveformExtractor.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/utils/AudioWaveformExtractor.kt) & [AudioAnalyzer.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/utils/AudioAnalyzer.kt) | Ekstraksi peak waveform & analisis audio untuk beat markers di timeline |
+| **Subtitle `.srt` Parser** | [SubtitleParser.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/utils/SubtitleParser.kt) | Parsing file `.srt` lokal menjadi daftar cue timed untuk text layer |
+| **Local Font Manager** | [FontManager.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/utils/FontManager.kt) | Scanning & manajemen file font `.ttf`/`.otf` lokal di Android |
+| **Media & File Picker** | [MediaPickerBottomSheet.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/customviews/MediaPickerBottomSheet.kt) & [CustomFileExplorerBottomSheet.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/customviews/CustomFileExplorerBottomSheet.kt) | Pola UX pemilih media/file lokal ramah Android Scoped Storage (API 28+) |
+| **Timeline & Trim Gestures** | [TrackTrimView.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/customviews/TrackTrimView.kt) & [TimeRulerView.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/customviews/TimeRulerView.kt) | Interaksi sentuh trim handle & skala ruler timeline |
+| **FFmpeg Hardware Fallback** | [FFmpegRenderEngine.kt](../../third_party/reference/LibreCuts/app/src/main/java/com/tharunbirla/librecuts/services/FFmpegRenderEngine.kt) | Cek pola fallback `h264_mediacodec` → software encoding & deteksi error log FFmpeg |
 
 > [!WARNING]
 > **Jangan Ditiru dari LibreCuts:**
@@ -44,14 +49,14 @@ Dokumen ini menjadi peta acuan cepat ke dua repositori open-source yang sudah di
 
 | Area / Fitur | Lokasi Lokal | Catatan Acuan |
 | :--- | :--- | :--- |
-| **Peta Arsitektur & Status** | [ARCHITECTURE.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/ai-contributors/ARCHITECTURE.md) & [STATUS.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/ai-contributors/STATUS.md) | Benchmark performa WebGL2, catatan FBO static cache, adaptive preview scale, & daftar 315 efek AM |
-| **Animation & Bezier Engine** | [index.html#L10303](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/index.html#L10303) (`class AnimationEngine`) | Evaluasi keyframe, kurva cubic Bézier, copy/paste easing, & preset kurva |
-| **Undo / Redo History** | [index.html#L10954](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/index.html#L10954) (`class HistoryManager`) | Pola snapshot & transaction history untuk operasi timeline & keyframe |
-| **WebGL2 GPU Renderer & Shaders** | [index.html#L14345](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/index.html#L14345) (`class Renderer`) | FBO ping-pong, static layer cache, repeat/echo render order, 2.5D camera/parenting, & GLSL shaders |
-| **Timeline & Stacked Keyframes** | [index.html#L16742](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/index.html#L16742) (`class TimelineController`) | Sticky ruler, multi-select keyframe nudge/duplicate, & gesture zoom/scrub |
-| **Transform Touchpad & UI** | [index.html#L22226](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/index.html#L22226) (`class UIController`) | Desain full-bleed 2.5D Transform Touchpad (X/Y/Z axis drag) & Template Media Slots |
-| **AM XML & Link Importer** | [index.html#L31672](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/index.html#L31672) (`XMLBridge`, `AMNativeSceneImporter`, `AMLinkPackageImporter`) | Parsing XML proyek Alight Motion, mapping parameter efek, & nested groups |
-| **Effect Stack & 315-Effect Catalog** | [index.html#L55434](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/scratch/Open-Motion/index.html#L55434) (`OMSEffectsPanel239`) & `assets/effect-thumbs/` | Schema parameter efek AM, organisasi kategori efek, & referensi visual thumbnail efek (CC0) |
+| **Peta Arsitektur & Status** | [ARCHITECTURE.md](../../third_party/reference/Open-Motion/ai-contributors/ARCHITECTURE.md) & [STATUS.md](../../third_party/reference/Open-Motion/ai-contributors/STATUS.md) | Benchmark performa WebGL2, catatan FBO static cache, adaptive preview scale, & daftar 315 efek AM |
+| **Animation & Bezier Engine** | [index.html#L10303](../../third_party/reference/Open-Motion/index.html#L10303) (`class AnimationEngine`) | Evaluasi keyframe, kurva cubic Bézier, copy/paste easing, & preset kurva |
+| **Undo / Redo History** | [index.html#L10954](../../third_party/reference/Open-Motion/index.html#L10954) (`class HistoryManager`) | Pola snapshot & transaction history untuk operasi timeline & keyframe |
+| **WebGL2 GPU Renderer & Shaders** | [index.html#L14345](../../third_party/reference/Open-Motion/index.html#L14345) (`class Renderer`) | FBO ping-pong, static layer cache, repeat/echo render order, 2.5D camera/parenting, & GLSL shaders |
+| **Timeline & Stacked Keyframes** | [index.html#L16742](../../third_party/reference/Open-Motion/index.html#L16742) (`class TimelineController`) | Sticky ruler, multi-select keyframe nudge/duplicate, & gesture zoom/scrub |
+| **Transform Touchpad & UI** | [index.html#L22226](../../third_party/reference/Open-Motion/index.html#L22226) (`class UIController`) | Desain full-bleed 2.5D Transform Touchpad (X/Y/Z axis drag) & Template Media Slots |
+| **AM XML & Link Importer** | [index.html#L31672](../../third_party/reference/Open-Motion/index.html#L31672) (`XMLBridge`, `AMNativeSceneImporter`, `AMLinkPackageImporter`) | Parsing XML proyek Alight Motion, mapping parameter efek, & nested groups |
+| **Effect Stack & 315-Effect Catalog** | [index.html#L55434](../../third_party/reference/Open-Motion/index.html#L55434) (`OMSEffectsPanel239`) & `assets/effect-thumbs/` | Schema parameter efek AM, organisasi kategori efek, & referensi visual thumbnail efek (CC0) |
 
 > [!WARNING]
 > **Jangan Ditiru dari Open-Motion:**

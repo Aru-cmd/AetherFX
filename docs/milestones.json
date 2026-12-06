@@ -3,9 +3,9 @@
   "package_id": "id.ryzaru.effect",
   "min_sdk": 28,
   "license": "GPL-3.0",
-  "architecture": "Hybrid (Rust Core AE-Superset + Thin C++20 Platform HAL + Kotlin Compose)",
-  "active_milestone": "M1",
-  "active_sprint": "S03",
+  "architecture": "Hybrid (Rust Core AE-Superset [arc-swap + UniFFI + cbindgen] + Thin C++20 Platform HAL + Kotlin Compose)",
+  "active_milestone": "M0",
+  "active_sprint": "S02",
   "milestones": [
     {
       "id": "M0",
@@ -19,11 +19,11 @@
           "title": "Monorepo Scaffolding, Rust Workspace, C-ABI & CI",
           "status": "done",
           "tasks": [
-            "Init repo GPLv3, THIRD_PARTY_NOTICES, docs/plan, Milestone Tracker",
-            "Create Rust workspace: core-types, render-plan, engine-ffi + cbindgen",
+            "Init repo GPLv3, THIRD_PARTY_NOTICES, docs/plan, Milestone Tracker, ADR DECISIONS.md",
+            "Create Rust workspace: core-types, render-plan (Typed Resource Handle), engine-ffi + cbindgen",
             "Create Thin C++20 platform-hal (RenderHAL GLES3 + FBO Pool + EGL)",
-            "Create Android Compose shell (id.ryzaru.effect, minSdk 28) + core-bridge",
-            "Setup GitHub Actions CI (rust-core-ci, hal-ci, android-build)"
+            "Create Android Compose shell (id.ryzaru.effect, minSdk 28, 16KB aligned) + core-bridge",
+            "Setup GitHub Actions CI (rust-core-ci + cbindgen diff, hal-ci, android-build)"
           ]
         },
         {
@@ -32,10 +32,10 @@
           "status": "done",
           "tasks": [
             "Dedicated RenderThread + EGL_RECORDABLE_ANDROID context",
-            "FboPool zero-realloc + Gles3Executor executing Rust RenderCommand",
+            "FboPool zero-realloc + Gles3Executor executing Rust RenderCommand (prefixed enums + typed handles)",
             "DeviceCapabilityProbe (RAM, GLES/Vulkan, FP16, MediaCodec -> Tier 1/2/3)",
             "JNI EngineSession + synchronous SurfaceView lifecycle barrier",
-            "Debug HUD 60fps animated quad verified on Android 9+"
+            "Debug HUD 60fps animated quad + Force Tier 3 Override verified on ASUS Max Pro M1 (Android 9)"
           ]
         }
       ],
@@ -47,17 +47,17 @@
         },
         {
           "id": 2,
-          "text": "cbindgen engine_ffi.h sinkron dan C++ ASan/UBSan test lulus",
-          "done": true
+          "text": "cbindgen engine_ffi.h sinkron via CI diff -u (enum prefixed) & C++ ASan/UBSan test lulus",
+          "done": false
         },
         {
           "id": 3,
-          "text": "APK Debug (minSdk 28) build sukses di GitHub Actions",
-          "done": true
+          "text": "APK Debug (minSdk 28, 16KB page aligned) build sukses di GitHub Actions",
+          "done": false
         },
         {
           "id": 4,
-          "text": "SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di Android 9+",
+          "text": "SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di ASUS Max Pro M1 (Android 9)",
           "done": false
         }
       ]
@@ -71,22 +71,22 @@
       "sprints": [
         {
           "id": "S03",
-          "title": "Rust scene-model (AE-Superset), animation (Bezier/AE Ease) & history",
+          "title": "Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI",
           "status": "pending",
           "tasks": [
             "scene-model: Project, Composition (Magnetic toggle), LayerSource, Mat4 + Separated Dimensions",
             "animation: Cubic Bezier Newton-Raphson + AE Speed/Influence + Spatial Tangents",
-            "history: Command + Inverse Delta Undo/Redo with gesture transaction coalescing"
+            "history: Command + Inverse Delta Undo/Redo + arc-swap Immutable Snapshot + Mozilla UniFFI UI bridge"
           ]
         },
         {
           "id": "S04",
-          "title": "effect-registry (ae_match_name), render-plan & 10 Core GLSL Shaders",
+          "title": "effect-registry (ae_match_name), render-plan & 10 Clean-Room Core GLSL Shaders",
           "status": "pending",
           "tasks": [
-            "effect-registry with canonical ae_match_name & typed param schema",
-            "10 Core GLSL 300 es shaders (BCS, Gaussian, Glow, ChromaKey, MotionTile, Vignette, RGBSplit, Shake, Sharpen, Exposure)",
-            "render-plan culling, Mat4 hierarchy & ping-pong FBO allocator"
+            "effect-registry with canonical ae_match_name, typed param schema & single shader_id source (include_str!)",
+            "10 Clean-Room GLSL 300 es shaders (BCS, Gaussian, Glow, ChromaKey, MotionTile, Vignette, RGBSplit, Shake, Sharpen, Exposure)",
+            "render-plan culling, Mat4 hierarchy, Typed Resource Handle & ping-pong FBO allocator + cached GL uniform locations"
           ]
         },
         {
@@ -101,12 +101,12 @@
         },
         {
           "id": "S06",
-          "title": "MediaHAL Zero-Copy, Oboe Audio Master Clock & WYSIWYG ExportService",
+          "title": "MediaHAL Zero-Copy + HDR Tone-Map, Oboe Audio Master Clock & WYSIWYG ExportService",
           "status": "pending",
           "tasks": [
-            "Prebuilt FFmpeg Android demux/mux + AMediaCodec Zero-Copy OES decode",
-            "Google Oboe Master Clock + Rust audio-dsp lock-free PCM pull",
-            "Foreground ExportService: Surface-to-AMediaCodec H.264/HEVC + libx264 fallback"
+            "Prebuilt FFmpeg Android (16KB aligned) demux/mux + AMediaCodec Zero-Copy OES + HDR tone-map",
+            "Google Oboe Master Clock + Rust audio-dsp lock-free arc-swap PCM pull",
+            "Foreground ExportService (mediaProcessing FGS API 35): Surface-to-AMediaCodec H.264/HEVC + libx264 fallback"
           ]
         }
       ],
@@ -155,23 +155,23 @@
         },
         {
           "id": "S09",
-          "title": "TextHAL (FreeType+HarfBuzz+.srt) & Native Project .bundle ZIP",
+          "title": "TextHAL (FreeType+HarfBuzz+.srt) & Native Project .aefx/.aefxpkg ZIP",
           "status": "pending",
           "tasks": [
             "FreeType + HarfBuzz GPU text texture renderer + local FontManager + .srt parser",
-            "Native .omproj JSON + portable .bundle.zip + Auto-Save Crash Recovery"
+            "Native .aefx JSON (schema_version) + portable .aefxpkg ZIP + Auto-Save Crash Recovery"
           ]
         }
       ],
       "gates": [
         {
           "id": 1,
-          "text": "Stress test 15 menit (40 klip + 4 audio + SRT) lancar & export 100% di HP Tier 1 Android 9",
+          "text": "Stress test 15 menit (40 klip + 4 audio + SRT) lancar & export 100% di ASUS Max Pro M1 (Android 9, Tier 1)",
           "done": false
         },
         {
           "id": 2,
-          "text": "Export/Import .bundle.zip menjaga media, font, audio envelope & keyframe 100% identik",
+          "text": "Export/Import .aefxpkg menjaga media, font, audio envelope & keyframe 100% identik",
           "done": false
         }
       ]
@@ -180,7 +180,7 @@
       "id": "M3",
       "phase": "Fase 3",
       "version": "v0.5",
-      "title": "Porsi Alight Motion Core (Graph Editor, Compositing & 60-100+ Shaders)",
+      "title": "Porsi Alight Motion Core (Graph Editor, Text Animator, Compositing & 60+ Clean-Room Shaders)",
       "spec": "docs/plan/spec_04_motion_compositing_presets.md",
       "sprints": [
         {
@@ -194,19 +194,20 @@
         },
         {
           "id": "S11",
-          "title": "Compositing Pro: Pre-comp, Parenting/Null, Adjustment & 14 Blend Modes",
+          "title": "Compositing Pro: Pre-comp, Parenting/Null, Adjustment, Blend Modes & Text Animator",
           "status": "pending",
           "tasks": [
             "Precomp nesting + breadcrumb nav + retiming + audio flattening",
-            "Parenting/Null cycle-safe world_mat + Adjustment Layer + 14 Premultiplied Blend Modes"
+            "Parenting/Null cycle-safe world_mat + Adjustment Layer + 14 Premultiplied Blend Modes",
+            "Text Animator per-karakter (Range Selector: Char/Word/Line Position/Scale/Rotation/Opacity)"
           ]
         },
         {
           "id": "S12",
-          "title": "Katalog 60-100+ GLSL Shaders (Port GPLv3 Open-Motion) & Effect Browser",
+          "title": "Katalog 60-100+ Clean-Room GLSL Shaders & Effect Browser",
           "status": "pending",
           "tasks": [
-            "Port & verify 60+ modular GLSL shaders + 5 Expression Control effects",
+            "Write & verify 60+ clean-room GLSL shaders (ADR-002) + 5 Expression Control effects",
             "Fullscreen Effect Browser with WebP thumbnails, search, favorites & color eyedropper"
           ]
         },
@@ -223,12 +224,12 @@
       "gates": [
         {
           "id": 1,
-          "text": "30+ layer + 3-level Precomp + Adjustment + 5 FX berjalan mulus dengan FBO Static Cache",
+          "text": "30+ layer + 3-level Precomp + Adjustment + Text Animator + 5 FX berjalan mulus dengan FBO Static Cache",
           "done": false
         },
         {
           "id": 2,
-          "text": "Seluruh 60+ shader lulus automated GL compile & pixel sanity regression test",
+          "text": "Seluruh 60+ clean-room shader lulus Mesa llvmpipe (EGL surfaceless) compile & pixel test di CI",
           "done": false
         }
       ]
@@ -237,17 +238,17 @@
       "id": "M4",
       "phase": "Fase 4",
       "version": "v0.7",
-      "title": "Porsi CapCut (1-Tap Presets, Transitions, Templates & Speed Curves)",
+      "title": "Porsi CapCut (1-Tap .aefxpreset, Transitions, Templates & Speed Curves)",
       "spec": "docs/plan/spec_04_motion_compositing_presets.md",
       "sprints": [
         {
           "id": "S14",
-          "title": "1-Tap Preset Engine, Dual-Input Transitions, Template Slots & Speed Curves",
+          "title": "1-Tap .aefxpreset Engine, Dual-Input Transitions, Template Slots & Speed Curves",
           "status": "pending",
           "tasks": [
-            "Non-destructive JSON preset injection (In/Out/Combo/Text/Color)",
+            "Non-destructive .aefxpreset injection (In/Out/Combo/Text/Color)",
             "15+ Dual-Input GPU Transitions + Replaceable Template Media Slots",
-            "Time Remap & 6 CapCut-style Speed Curve presets"
+            "Time Remap, 6 CapCut-style Speed Curve presets & signalsmith-stretch pitch-preserving audio"
           ]
         }
       ],
@@ -268,7 +269,7 @@
       "id": "M5",
       "phase": "Fase 5",
       "version": "v1.0",
-      "title": "AE 2D+2.5D Endgame, Tier-3 High-End Unlocks & Interop (.ffx / .xml)",
+      "title": "AE 2D+2.5D Endgame, Tier-3 High-End Unlocks & Best-Effort Interop (.ffx / .xml)",
       "spec": "docs/plan/spec_05_ae_25d_vector_tier3_interop.md",
       "sprints": [
         {
@@ -282,10 +283,10 @@
         },
         {
           "id": "S16",
-          "title": "Vector Shapes (lyon), Bezier Pen Masking & Track Matte",
+          "title": "Vector Shapes (lyon) + Shape Repeater, Bezier Pen Masking & Track Matte",
           "status": "pending",
           "tasks": [
-            "Rust vector-geo (lyon) parametric shapes, morphing paths & Trim Paths",
+            "Rust vector-geo (lyon) parametric shapes, morphing paths, Trim Paths & Shape Repeater dasar",
             "Animated Bezier Masks (Add/Sub/Intersect + Feather) & Alpha/Luma Track Matte"
           ]
         },
@@ -300,29 +301,29 @@
         },
         {
           "id": "S18",
-          "title": "AE .ffx RIFX Parser, Mini Expression Evaluator & AM .xml Importer",
+          "title": "Best-Effort AE .ffx RIFX Parser, Mini Expression Evaluator & AM .xml Importer",
           "status": "pending",
           "tasks": [
-            "Safe Rust RIFX binary .ffx parser + ae_match_name mapper + 3rd-party plugin mapping (S_Shake, Deep Glow, Twixtor)",
+            "Safe Rust RIFX binary .ffx best-effort parser + ae_match_name mapper + 3rd-party plugin mapping (S_Shake, Deep Glow, Twixtor)",
             "Mini AE Expression Evaluator (wiggle, time, loopOut, linear/ease, Slider Control)",
-            "AM .xml importer (quick-xml) + final GPL v3 attribution audit"
+            "AM .xml importer (quick-xml) + final GPL v3 & clean-room audit"
           ]
         }
       ],
       "gates": [
         {
           "id": 1,
-          "text": "2.5D Camera + Vector Trim-Path + Animated Mask + Track Matte + Motion Blur 100% WYSIWYG",
+          "text": "2.5D Camera + Vector Trim-Path/Repeater + Animated Mask + Track Matte + Motion Blur 100% WYSIWYG",
           "done": false
         },
         {
           "id": 2,
-          "text": "10 preset AE .ffx nyata & 5 proyek AM .xml berhasil di-import tanpa crash",
+          "text": "10 fixture AE .ffx (best-effort) & 5 fixture AM .xml berhasil di-import tanpa crash",
           "done": false
         },
         {
           "id": 3,
-          "text": "Project Tier-3 dibuka di HP Tier-1 Android 9 lulus Graceful Degradation tanpa crash",
+          "text": "Project Tier-3 dibuka di ASUS Max Pro M1 (Android 9, Tier 1) lulus Graceful Degradation tanpa crash",
           "done": false
         }
       ]

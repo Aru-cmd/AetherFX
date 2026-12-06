@@ -19,13 +19,15 @@ int main() {
     assert(table.needs_reallocate(0, 540, 960, false));   // Adaptive preview resize triggers realloc
     assert(table.needs_reallocate(0, 1080, 1920, true));  // FP16 toggle triggers realloc
 
-    // 3. Verify stub Gles3Executor lifecycle on host
+    // 3. Verify stub Gles3Executor lifecycle & typed resource handles on host
     aether::hal::Gles3Executor exec;
     assert(exec.initialize());
     RenderCommand cmds[2]{};
-    cmds[0].op = BindFbo;
+    cmds[0].op = RenderOp_BindFbo;
     cmds[0].target_fbo = 0;
-    cmds[1].op = Clear;
+    cmds[1].op = RenderOp_Clear;
+    cmds[1].source_handle = (static_cast<uint64_t>(ResourceKind_FboSlot) << 56) | 0ULL;
+    assert((cmds[1].source_handle >> 56) == ResourceKind_FboSlot);
     RenderPlanSlice plan{
         .commands_ptr = cmds,
         .commands_len = 2,

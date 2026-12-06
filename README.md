@@ -11,7 +11,8 @@
 - **`android/` (Kotlin + Jetpack Compose):** UI modern *Unified Timeline + Progressive Depth* + `DeviceCapabilityProbe` (Auto-Tier 1/2/3).
 
 ## Dokumentasi & Pelacakan Progres
-- **Milestone Dashboard:** [`docs/MILESTONES.md`](docs/MILESTONES.md) (update otomatis lewat `python3 scripts/milestone.py status`)
+- **Milestone Dashboard (Single Tracker):** [`docs/MILESTONES.md`](docs/MILESTONES.md) (update otomatis lewat `python3 scripts/milestone.py status`)
+- **Architecture Decision Records (ADR):** [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - **Log Progres:** [`docs/PROGRESS_LOG.md`](docs/PROGRESS_LOG.md)
 - **Master Plan & Spec Modular:** [`docs/plan/plan_index.md`](docs/plan/plan_index.md)
 

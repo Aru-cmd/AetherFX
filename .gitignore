@@ -20,6 +20,9 @@
 *.iml
 .idea/
 
+# Reference repos fetched via scripts/fetch_references.sh
+/third_party/reference/
+
 # OS / Editor
 .DS_Store
 Thumbs.db

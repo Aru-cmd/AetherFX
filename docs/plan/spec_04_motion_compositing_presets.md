@@ -1,7 +1,7 @@
 # Spec 04 — Fase 3–4: Alight Motion Core, 100+ Shaders, FBO Cache & CapCut Presets/Templates (Sprint 10–14)
 
-> **Parent Index:** [plan_index.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/plan_index.md)
-> **Referensi Lokal:** `Open-Motion` (`AnimationEngine` L10303, `Renderer` L14345, `TimelineController` L16742, `OMSEffectsPanel239` L55434, `STATUS.md`) di [reference_codebases.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/reference_codebases.md).
+> **Parent Index:** [plan_index.md](plan_index.md)
+> **Referensi Lokal:** `Open-Motion` (`AnimationEngine` L10303, `Renderer` L14345, `TimelineController` L16742, `OMSEffectsPanel239` L55434, `STATUS.md`) di [reference_codebases.md](reference_codebases.md).
 
 ---
 
@@ -52,15 +52,22 @@
   - `0: Normal`, `1: Multiply`, `2: Screen`, `3: Overlay`, `4: Darken`, `5: Lighten`, `6: ColorDodge`, `7: ColorBurn`, `8: HardLight`, `9: SoftLight`, `10: Difference`, `11: Exclusion`, `12: Add (LinearDodge)`, `13: Subtract`.
   - Seluruh compositing menggunakan **Premultiplied Alpha** (`rgb * a`) agar pinggiran teks, blur, dan glow tidak pernah memunculkan halo hitam!
 
+### 11.4. Text Animator Per-Karakter / Range Selector (`ADR-008`)
+- Dibangun langsung di atas glyph layout **HarfBuzz + FreeType (`TextHAL`)**: setiap glyph membawa index `(char_idx, word_idx, line_idx)` dan bounding quad.
+- **Range Selector (`Start %`, `End %`, `Offset %`, `Mode: Char / Word / Line`, `Ramp Shape: Square / Ramp Up / Ramp Down / Triangle / Smooth`):**
+  - Menggerakkan properti per-glyph (`Position`, `Scale`, `Rotation`, `Opacity`, `Tracking`) menggunakan 1 instanced quad draw call di GPU (60fps mulus bahkan pada teks panjang!).
+  - Memenuhi kebutuhan utama editor AM/CapCut/AE untuk kinetic typography.
+
 ---
 
-## Sprint 12 — Katalog 60–100+ GLSL Shaders & Effect Browser
+## Sprint 12 — Katalog 60–100+ Clean-Room GLSL Shaders & Effect Browser
 
-### 12.1. Protokol Porting Shader dari `Open-Motion` (GPL v3.0 Clean Modularization)
-1. Ambil definisi algoritma & parameter dari `Open-Motion` (`Renderer` L14345 & `OMSEffectsPanel239` L55434).
-2. Tulis ulang rapi ke file individual `engine-rs/shaders/<kategori>/<nama>.frag` mengikuti standar `#version 300 es` + `uParams[4]` dari **Spec 02**.
-3. Tambahkan header lisensi GPL v3.0 + atribusi `Adapted from Open-Motion (Hada45/Open-Motion, GPL-3.0)` dan daftarkan di `crates/effect-registry` lengkap dengan `ae_match_name` (jika ada padanan AE).
-4. Wajib lulus **compile test GLES 3.0** + **pixel sanity test** (tidak ada `NaN`/`Inf`/alpha bocor).
+### 12.1. Kebijakan Clean-Room Shader & CI GPU Testing (`ADR-002`, `ADR-009`)
+> [!CAUTION]
+> **DILARANG menyalin kode GLSL dari `Open-Motion`** (karena indikasi asal-usulnya dari APK Alight Motion proprietary).
+1. Gunakan katalog `Open-Motion` **HANYA** untuk referensi daftar efek populer, penamaan parameter UI, dan kategori browser.
+2. Tulis ulang seluruh shader **100% clean-room** dari rumus matematika grafis standar ke `engine-rs/shaders/<kategori>/<nama>.frag` mengikuti standar `#version 300 es` + `uParams[4]` (`ADR-004`).
+3. **Automated GPU CI (`Mesa llvmpipe`):** Di GitHub Actions Ubuntu, jalankan headless **EGL surfaceless + Mesa `llvmpipe`** (GLES 3.0 software renderer) untuk verifikasi kompilasi seluruh 60+ shader + pixel sanity regression test (0 `NaN`/alpha leak).
 
 ### 12.2. Target Gelombang Katalog Efek (Fase 3 — 60+ Efek Inti AM/AE)
 - **Distortion & Warp (16):** Oscillate, Swing, Turbulent Displace (`ADBE Turbulent Displace`), Wave Warp (`ADBE Wave Warp`), Pinch/Bulge (`ADBE Bulge`), Swirl/Twirl (`ADBE Twirl`), Fractal Warp, Bend Warp, Polar Coordinates (`ADBE Polar Coordinates`), Tiles Mirror/Offset (`ADBE Motion Tile`), Lens Distortion, Spherize, Ripple, Block Displace, Mirror, Flip.
@@ -93,7 +100,7 @@
 
 ## Sprint 14 — CapCut Speed Layer: 1-Tap Presets, Transitions, Templates & Speed Curves (`v0.7`)
 
-### 14.1. Non-Destructive 1-Tap Preset JSON Schema (`crates/project-io`)
+### 14.1. Non-Destructive 1-Tap Preset Schema (`.aefxpreset`, `ADR-005`)
 ```json
 {
   "preset_id": "anim.in.zoom_bounce",
@@ -126,9 +133,10 @@
 ### 14.4. Time Remapping & Speed Curve Presets
 - `Layer.time_remap: Option<AnimatableProperty<f64>>` (memetakan timeline time → source media time).
 - 6 preset cepat ala CapCut (*Montage, Hero, Bullet, Jump Cut, Flash In, Flash Out*) + editor kurva speed interaktif 5-titik.
+- **Pitch-Preserving Audio Time-Stretch (`ADR-009`):** Menggunakan **`signalsmith-stretch`** (MIT, header-only C++20) di audio pipeline saat speed ≠ 1.0x (dengan opsi *Preserve Pitch ON/OFF* atau auto-mute).
 
 ### 14.5. Verification Gate Sprint 10–14 (Exit Fase 3–4 / `v0.7`)
-- [ ] Project 30 layer + 3 level Precomp + Parenting Null + Adjustment Layer + 5 shader berjalan mulus di HP Tier 2 dengan FBO Static Cache aktif (`0` shader pass pada layer statis).
-- [ ] Seluruh 60+ shader lulus automated GL compile & pixel regression test.
+- [ ] Project 30 layer + 3 level Precomp + Parenting Null + Adjustment Layer + Text Animator per-karakter + 5 shader berjalan mulus dengan FBO Static Cache aktif (`0` shader pass pada layer statis).
+- [ ] Seluruh 60+ clean-room shader lulus automated **Mesa `llvmpipe` (EGL surfaceless)** GL compile & pixel sanity test di GitHub Actions CI.
 - [ ] Template 15 klip / 3 media slot terganti dalam 3 tap + Undo/Redo lolos 100%.
-- [ ] Edit 30 detik gaya CapCut (beat snap + 5 transisi + preset teks + speed ramp) selesai < 2 menit dan hasil export 100% WYSIWYG.
+- [ ] Edit 30 detik gaya CapCut (beat snap + 5 transisi + preset `.aefxpreset` teks + speed ramp pitch-preserved) selesai < 2 menit dan hasil export 100% WYSIWYG.

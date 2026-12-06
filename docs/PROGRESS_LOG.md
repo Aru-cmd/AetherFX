@@ -6,3 +6,4 @@
 - **[2026-12-06 18:14]** Gate `M0.1` (cargo test & clippy hijau di GitHub Actions CI) → **`done`**
 - **[2026-12-06 18:14]** Gate `M0.2` (cbindgen engine_ffi.h sinkron dan C++ ASan/UBSan test lulus) → **`done`**
 - **[2026-12-06 18:14]** Gate `M0.3` (APK Debug (minSdk 28) build sukses di GitHub Actions) → **`done`**
+- **[2026-12-06 18:23]** Gate `M0.2` (cbindgen engine_ffi.h sinkron dan C++ ASan/UBSan test lulus) → **`pending`**

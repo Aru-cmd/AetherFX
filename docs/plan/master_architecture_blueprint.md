@@ -12,8 +12,8 @@
 | :--- | :--- | :--- |
 | **Target Platform** | Android-first (**Min SDK 28 / Android 9+**), Core Engine cross-platform ready | API 28+ menjamin `AMediaCodec`, `AHardwareBuffer`, OpenGL ES 3.0, dan `AAudio/Oboe` stabil; **Rust Core (`cargo-ndk -p 28`)** 100% aman di Android 9+ dan siap di-port ke Desktop/iOS/WASM |
 | **Strategi Codebase** | **Clean Start** (repo baru dari nol) | Menghindari tech debt God Activity 9k baris (LibreCuts) dan 66k baris single-file `index.html` (Open-Motion) |
-| **Lisensi** | **GNU GPL v3.0** | 100% gratis & open-source selamanya; legal mengadaptasi shader/algoritma dari `Open-Motion` (dengan atribusi penuh) & memakai `FFmpeg` GPL |
-| **Core Engine (Hybrid)** | **Rust Core** (Cargo workspace) + **Thin C++20 Platform HAL** (CMake + `cbindgen` C-ABI) | **Best of both worlds buat app berat sekelas AE:** seluruh otak kompleks (Scene Graph, Timeline, Bezier, Render Planner, Undo-Redo, Audio DSP, Serializer) 100% memory-safe & bebas data race di **Rust**; hardware glue (`RenderHAL`, `AMediaCodec`, `FFmpeg`, `Oboe`) tetap tipis & direct di **C++20** tanpa FFI friction |
+| **Lisensi** | **GNU GPL v3.0 (Clean-Room Shaders)** | 100% gratis & open-source selamanya; legal memakai `FFmpeg` GPL; **seluruh GLSL shader ditulis 100% clean-room** (`ADR-002`, dilarang menyalin shader Open-Motion) |
+| **Core Engine (Hybrid)** | **Rust Core** (`arc-swap` + **UniFFI** + `cbindgen`) + **Thin C++20 Platform HAL** | Seluruh otak kompleks 100% memory-safe di Rust; UI Kotlin berkomunikasi lewat **Mozilla UniFFI** + immutable snapshot lock-free (`arc-swap`); hot-path Render/Audio lewat C-ABI `cbindgen` |
 | **Graphics Backend** | **`RenderHAL` (C++) → OpenGL ES 3.0** (base) + **GLES 3.2 / Vulkan** (Tier High-End) | Rust Render Planner menyusun *flat `RenderCommand` list* (data-oriented, zero GL call di Rust); C++ `RenderHAL` mengeksekusinya di GLES 3.0 (Android 9+) atau GLES 3.2/Vulkan (Tier 3) |
 | **Hardware Tiering** | **`DeviceCapabilityProbe` (Auto Tier 1 / 2 / 3 + Override)** | Fitur berat (Optical Flow, 16-bit HDR, 4K60, GPU Particles, 3D Lighting) otomatis muncul hanya di HP yang mampu, tanpa mengorbankan stabilitas HP Android 9 |
 | **Media & Audio** | **`AMediaCodec`** (zero-copy HW decode/encode) + **`FFmpeg`** (demux/mux/fallback) + **Google Oboe** | Video panjang hemat RAM/baterai, codec lengkap (MKV/HEVC/VP9/GIF), Oboe (C++) menarik buffer audio langsung dari **Rust Audio DSP** |
@@ -337,59 +337,42 @@ flowchart LR
 
 ## 7. Strategi Lisensi & Atribusi (GPL v3.0 Clean Governance)
 
-Karena kita memilih **GNU GPL v3.0**:
-- **Boleh diadaptasi dengan atribusi eksplisit di `THIRD_PARTY_NOTICES.md` + header file:**
-  - Katalog GLSL fragment shader & definisi parameter dari **`Hada45/Open-Motion`** (GPL v3.0) — di-port rapi menjadi file `.frag` modular & teruji, bukan salin-tempel `index.html`.
+Karena kita memilih **GNU GPL v3.0** dan kebijakan **Clean-Room (`ADR-002`)**:
+- **Referensi Desain/UX saja (dilarang menyalin GLSL shader):**
+  - **`Hada45/Open-Motion`** (GPL v3.0) — acuan UX mobile, daftar efek populer, FBO cache, adaptive preview, template slots, dan AM XML interop. **Seluruh shader GLSL AetherFX ditulis 100% clean-room.**
+- **Integrasi GPL v3:**
   - **`FFmpeg` (GPL v3)** untuk demuxer/muxer, fallback software codec (`libx264`/`libx265`), reverse proxy, dan format eksotis.
 - **Library Permisif (kompatibel GPL v3):**
-  - **Google Oboe** (Apache 2.0) untuk audio engine.
-  - **LibreCuts** (MIT) sebagai referensi UX/Android SAF/MediaPicker/ExportService.
-  - **stb / FreeType / HarfBuzz** (MIT/FTL) untuk rendering teks multi-bahasa & font `.ttf`/`.otf` tajam langsung ke tekstur GPU (jauh lebih akurat daripada `drawtext` FFmpeg!).
+  - **Google Oboe** (Apache 2.0), **Mozilla UniFFI** (MPL-2.0), **`arc-swap`** (MIT/Apache-2.0), **`signalsmith-stretch`** (MIT), **`lyon`** (MIT/Apache-2.0), **FreeType / HarfBuzz** (FTL/MIT), dan **LibreCuts** (MIT) sebagai referensi UX/Android services.
 
 ---
 
-## 8. Master Roadmap: Fase 0 → v1.0 (Vertical Slice Strategy)
+## 8. Master Roadmap: Fase 0 → v1.0 (Milestone-Driven, Tanpa Janji Kalender Palsu)
 
-Setiap fase menghasilkan **deliverable yang bisa di-compile, di-test, dan dipakai nyata** — bukan kerja berbulan-bulan tanpa hasil visual.
+Progres dilacak murni per Sprint & Verification Gate di **[`../MILESTONES.md`](../MILESTONES.md)** (`docs/milestones.json`) dan **[`../DECISIONS.md`](../DECISIONS.md)** (`ADR-008`). Estimasi kalender solo dev realistis: `v0.3` (editor harian stabil) = target kepuasan menengah pertama; `v1.0` penuh = proyek jangka panjang multi-kuartal/tahunan.
 
-### Fase 0 — Pondasi Repo, Hybrid Build System & CI (~1–2 Minggu)
-- [ ] Setup monorepo Hybrid (`engine-rs/` Cargo workspace + `cbindgen` C-ABI + `platform-hal/` CMake C++20 + `android/` Gradle Kotlin Compose, `minSdk = 28`).
-- [ ] Setup **GitHub Actions CI**: `rust-core-ci.yml` (`cargo test` + `clippy` + `cbindgen` verify di Ubuntu <1 menit), `hal-ci.yml` (C++20 ASan/UBSan), dan `android-build.yml` (`cargo-ndk` + CMake + Gradle build APK `arm64-v8a`).
-- [ ] Implementasi `DeviceCapabilityProbe` dasar di Android JNI → kirim struct `CapabilityFlags` lewat C-ABI ke Rust Core.
-- [ ] Implementasi end-to-end **Rust `RenderPlan` → C-ABI → C++ `RenderHAL` (OpenGL ES 3.0)** minimal (clear color, textured quad, FBO ping-pong) tampil di `SurfaceView` Android.
-- [ ] Implementasi JNI `EngineSession` lifecycle (surface create/resize/destroy aman tanpa memory leak).
+### Fase 0 — Pondasi Repo, Hybrid Build System & CI
+- [x] Setup monorepo Hybrid (`engine-rs/` Cargo workspace + `cbindgen` C-ABI + `platform-hal/` CMake C++20 + `android/` Gradle Kotlin Compose, `minSdk = 28`, 16 KB page alignment).
+- [x] Setup **GitHub Actions CI**: `rust-core-ci.yml` (`cargo test` + `clippy` + `cbindgen` `diff -u`), `hal-ci.yml` (C++20 ASan/UBSan), dan `android-build.yml` (`cargo-ndk --platform 28` + CMake + Gradle).
+- [x] Implementasi `DeviceCapabilityProbe` + `RenderHAL` GLES 3.0 smoke quad 60fps + Debug HUD + Force Tier 3 Override.
 
-### Fase 1 — MVP v0.1: "Vertical Slice Hybrid" (~4–6 Minggu)
-*Membuktikan jiwa 3-in-1 berjalan end-to-end di atas Hybrid Rust Core + C++ HAL:*
-- [ ] **Rust Scene Graph & Animation Crates:** `Project`, `Composition`, `Layer` (Video, Image, Text, Audio), `TransformComponent` (`glam::Mat4`), `AnimatableProperty` + **Cubic Bezier Keyframe Evaluator** + `HistoryManager` (Undo/Redo).
-- [ ] **C++ MediaHAL & AudioHAL:** Hardware `AMediaCodec` zero-copy video decode (`OES` texture) + FFmpeg demux/mux + **Oboe** audio callback menarik PCM dari **Rust `audio-dsp`** sinkron dengan master clock.
-- [ ] **Unified Timeline v1:** Multi-track horizontal, trim, split, drag layer, toggle **Magnetic Mode**, waveform audio dasar, Undo/Redo.
-- [ ] **10 GPU Shader Effects Inti:** Brightness/Contrast/Saturation, Gaussian/Box Blur, Glow, Chroma Key, Tiles/Mirror, Vignette, Chromatic Aberration, Displacement/Shake, Sharpen, Color LUT.
-- [ ] **Export WYSIWYG v1:** Rust Render Planner + C++ `RenderHAL` render frame-by-frame langsung ke `AMediaCodec` hardware H.264/HEVC encoder (dengan fallback FFmpeg) di Foreground `ExportService`.
+### Fase 1 — MVP v0.1: "Vertical Slice Hybrid"
+*Membuktikan jiwa 3-in-1 berjalan end-to-end di atas Hybrid Rust Core (`arc-swap` + UniFFI) + C++ HAL:*
+- [ ] **Rust Scene Graph & Animation Crates:** `Project`, `Composition`, `Layer`, `Mat4` + Separated Dimensions, Cubic Bezier + AE Ease, `HistoryManager`, `arc-swap` Snapshot + **UniFFI** Kotlin API.
+- [ ] **C++ MediaHAL & AudioHAL:** Hardware `AMediaCodec` zero-copy (`OES` + HDR tone-map) + FFmpeg demux/mux + **Oboe** lock-free Master Clock menarik PCM dari Rust `audio-dsp`.
+- [ ] **Unified Timeline v1, 10 Clean-Room Shaders & WYSIWYG ExportService** (`mediaProcessing` FGS).
 
-### Fase 2 — v0.3: Porsi KineMaster & Stabilitas Video Panjang (~4–5 Minggu)
-- [ ] **Active Window Decoder Pool** (aman untuk 50+ klip & video 15+ menit tanpa crash decoder limit Android 9).
-- [ ] **Smart Proxy Generator** (background 540p all-intra untuk footage 4K/reverse) + **Audio Studio Dasar** (multi-track mixer, volume keyframe envelope, fade in/out, audio ducking, voiceover, beat markers).
-- [ ] **Text Engine Pro:** FreeType + HarfBuzz rasterizer ke tekstur GPU (custom `.ttf`/`.otf`, stroke, shadow, spacing, multi-line align, import `.srt` subtitle).
-- [ ] **Project Save/Load** format native + `.bundle` ZIP export/import media.
+### Fase 2 — v0.3: Porsi KineMaster & Stabilitas Video Panjang (Target Harian Pertama)
+- [ ] **Active Window LRU Decoder Pool** (teruji di **ASUS Max Pro M1 Android 9**) + **Smart Proxy 540p** + **Audio Studio Pro** + **TextHAL** (FreeType + HarfBuzz + `.srt`) + **`.aefx` / `.aefxpkg`** + Auto-Save.
 
-### Fase 3 — v0.5: Porsi Alight Motion Core (~5–7 Minggu)
-- [ ] **Full Bezier Graph Editor UI:** Value & Speed curve presets, copy/paste easing, custom curve library.
-- [ ] **Effect Stack Penuh:** Stack bebas berurutan, semua parameter effect bisa di-keyframe, adaptasi bertahap **50–100+ GLSL shader populer** (beracuan katalog `Open-Motion`: Oscillate, Swing, Turbulent Displace, Wave Warp, Directional/Radial/Zoom Blur, Exposure/Gamma, Stripes, Fractal Warp, dll.).
-- [ ] **Compositing Pro:** **Pre-comp (Group/Nesting)** + breadcrumb navigation, **Parenting & Null Object**, **Adjustment Layer**, **Blend Modes** lengkap (Multiply, Screen, Overlay, Add, Difference, dll.).
-- [ ] **FBO Static Layer Cache & Adaptive Preview Scale** untuk proyek puluhan/ratusan layer tetap mulus.
+### Fase 3 — v0.5: Porsi Alight Motion Core
+- [ ] **Full Bezier Graph Editor** (Value & Speed) + **Text Animator Per-Karakter (Range Selector)** + **Pre-comp / Parenting / Null / Adjustment / 14 Blend Modes** + **60–100+ Clean-Room Shaders** (diverifikasi Mesa `llvmpipe` CI) + **FBO Static Cache & Adaptive Preview Scale**.
 
-### Fase 4 — v0.7: Porsi CapCut (Speed, Presets & Templates) (~3–4 Minggu)
-- [ ] **1-Tap Preset Engine:** Animasi In/Out/Combo, Transisi antar-klip (GPU dual-input transitions), Filter packs, Text animation presets — semua di-generate sebagai data asli engine (tetap bisa diedit manual di Graph Editor!).
-- [ ] **Template Mode (Replaceable Media Slots):** Tandai slot media, user tinggal ganti foto/video untuk langsung jadi konten.
-- [ ] **Time Remapping & Speed Curve Presets** (Montage, Hero, Bullet, Jump Cut) dengan frame blending.
+### Fase 4 — v0.7: Porsi CapCut (Speed, Presets & Templates)
+- [ ] **1-Tap Non-Destructive `.aefxpreset`** + **15+ Dual-Input GPU Transitions** + **Replaceable Template Media Slots** + **Time Remap & Speed Curves** (`signalsmith-stretch`).
 
-### Fase 5 — v1.0: AE 2D+2.5D Polish, High-End Tier Unlock & Interop (~4–6 Minggu)
-- [ ] **2.5D Transform & Camera Layer:** Perspective projection, Z-depth sorting, Full-Bleed 2.5D Transform Touchpad (X/Y/Z axis lock).
-- [ ] **Vector Shapes, Bezier Masking (Pen Tool) & Track Matte** (Alpha / Inverted Alpha / Luma Matte).
-- [ ] **Motion Blur** (Shutter Angle multi-sample pada layer bergerak/kamera, sample count adaptif per Device Tier).
-- [ ] **Tier 3 High-End Unlocks:** 16-bit Float (`RGBA16F`) color pipeline, Compute Shader effects (Optical Flow / GPU Particles), 4K60 multi-stream, + toggle *Force Unlock Override* di Advanced Settings.
-- [ ] **AM XML & AE `.ffx` Preset Importers (Adapter Modules di `project-io`):** Parser biner RIFX `.ffx` (dengan `ae_match_name` registry, Mini AE Expression Evaluator, & pemetaan shader padanan untuk plugin populer) serta importer proyek/preset XML Alight Motion.
+### Fase 5 — v1.0: AE 2D+2.5D Polish, Tier-3 High-End & Best-Effort Interop
+- [ ] **2.5D Transform & Camera Layer** + **Full-Bleed Touchpad** + **Vector Shapes (`lyon`), Shape Repeater dasar, Bezier Masking & Track Matte** + **Temporal Motion Blur** + **Tier-3 Unlocks** (`RGBA16F` HDR, Compute/Vulkan Optical Flow & GPU Particles) + **Best-Effort AE `.ffx` & AM `.xml` Importers**.
 
 ---
 
@@ -410,6 +393,6 @@ Setiap fase menghasilkan **deliverable yang bisa di-compile, di-test, dan dipaka
 ---
 
 > [!NOTE]
-> - **Peta Referensi Lokal (LibreCuts & Open-Motion):** **[reference_codebases.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/reference_codebases.md)**
-> - **Rencana Eksekusi Detail Fase 0 → v1.0:** **[execution_plan_phase0_to_v1.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/execution_plan_phase0_to_v1.md)**
+> - **Peta Referensi Lokal (LibreCuts & Open-Motion):** **[reference_codebases.md](reference_codebases.md)**
+> - **Rencana Eksekusi Detail Fase 0 → v1.0:** **[execution_plan_phase0_to_v1.md](execution_plan_phase0_to_v1.md)**
 > - Blueprint ini siap direview; setelah disetujui, kita langsung eksekusi **Fase 0: Scaffolding Monorepo Hybrid (Rust Core + `cbindgen` + Thin C++20 HAL GLES3 + Android Compose + GitHub Actions CI)**.

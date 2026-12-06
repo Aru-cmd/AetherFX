@@ -1,7 +1,7 @@
 # Spec 05 — Fase 5 Endgame: AE 2.5D, Vector/Mask, Tier-3 High-End & Interop `.ffx`/`.xml` (Sprint 15–18 / v1.0)
 
-> **Parent Index:** [plan_index.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/plan_index.md)
-> **Referensi Lokal:** `Open-Motion` (`UIController` L22226 untuk 2.5D Touchpad & Vector Editor, `XMLBridge` L31672, `AMNativeSceneImporter` L31754) di [reference_codebases.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/reference_codebases.md).
+> **Parent Index:** [plan_index.md](plan_index.md)
+> **Referensi Lokal:** `Open-Motion` (`UIController` L22226 untuk 2.5D Touchpad & Vector Editor, `XMLBridge` L31672, `AMNativeSceneImporter` L31754) di [reference_codebases.md](reference_codebases.md).
 
 ---
 
@@ -41,7 +41,8 @@ pub struct VectorPath {
     pub trim_offset: AnimatableProperty<f32>,
 }
 ```
-- **Tessellation di Rust (`lyon_tessellation`):** Mengubah path kurva Bezier (termasuk bentuk parametrik Rectangle, Rounded Rect, Ellipse, Star, Polygon, dan Stroke Dash/Trim-Path) menjadi vertex/index mesh segitiga → di-upload ke VBO `Gles3Executor` → **tajam sempurna di zoom berapa pun tanpa pecah!**
+- **Tessellation di Rust (`lyon_tessellation`):** Mengubah path kurva Bezier (termasuk bentuk parametrik Rectangle, Rounded Rect, Ellipse, Star, Polygon, Stroke Dash/Trim-Path, dan **Shape Repeater dasar** — `copies`, `offset`, `transform per copy`, `start/end opacity` ala AE!) menjadi vertex/index mesh segitiga → di-upload ke VBO `Gles3Executor` → **tajam sempurna di zoom berapa pun tanpa pecah!**
+- **Eksplisit di Luar Scope v1.0 (`v1.x/v2.0`, `ADR-008`):** Shape modifiers lanjutan (*Merge Paths, Offset Paths, Wiggle Paths*), 3D Lighting & Shadows penuh, Full JS Expressions (`QuickJS`), dan AI On-Device.
 - **Touch Vector Pen Editor UI:** Tambah titik anchor, tarik Bezier handle simetris/broken, insert titik di segmen kurva, buka/tutup path.
 
 ### 16.2. Bezier Masking & Track Matte
@@ -82,9 +83,12 @@ pub struct VectorPath {
 
 ---
 
-## Sprint 18 — AE `.ffx` RIFX Parser, Mini Expression Evaluator & AM `.xml` Importer (`v1.0`)
+## Sprint 18 — Best-Effort AE `.ffx` RIFX Parser, Mini Expression Evaluator & AM `.xml` Importer (`v1.0`)
 
-### 18.1. AE `.ffx` RIFX Binary Parser (`crates/project-io/src/ae_ffx/`)
+### 18.1. AE `.ffx` RIFX Binary Parser (`crates/project-io/src/ae_ffx/`, `ADR-008`)
+> [!NOTE]
+> **Ekspektasi Jujur (Best-Effort Import):** Format biner `.ffx` Adobe tidak memiliki spesifikasi publik resmi (berbasis reverse-engineering komunitas), dan `wiggle()` maupun plugin pihak ketiga tidak dapat 100% identik bit-for-bit dengan Adobe After Effects. Target v1.0 adalah **best-effort import yang aman (0 crash), akurat pada transform/keyframe/built-in AE effects, serta graceful placeholder pada fitur tak dikenal**.
+
 Format `.ffx` adalah file **Big-Endian RIFX / IFF** (magic header `RIFX` + `Egg!`). Parser ditulis 100% safe Rust (memakai cursor bounded slice — **zero panic / zero OOB read** pada file rusak!):
 
 1. **Chunk Walker (`rifx.rs`):**
@@ -126,8 +130,8 @@ Parser & evaluator ekspresi mini pure-Rust (zero JS runtime overhead di v1, dete
   - Upcast 100% langsung ke Canonical AE-Superset Model kita.
 
 ### 18.4. Verification Gate Sprint 15–18 (Exit Fase 5 / Rilis `v1.0`)
-- [ ] **Tes 2.5D & Vector:** Komposisi 2.5D dengan 1 Camera bergerak + 10 layer 3D + 2 Vector Shape dengan Trim-Path + 1 animated Bezier Mask + 1 Luma Track Matte + Motion Blur ter-render 100% WYSIWYG antara preview dan export MP4.
-- [ ] **Tes AE `.ffx`:** Minimal **10 file `.ffx` nyata** (termasuk `Separated Dimensions`, `Motion Tile`, `Gaussian Blur`, `wiggle()`, `loopOut()`, `Slider Control`, `S_Shake`, dan 1 plugin asing) lolos `cargo test` & render sukses di Android tanpa crash.
-- [ ] **Tes AM `.xml`:** Minimal **5 file `.xml` Alight Motion** (termasuk nested group, parenting, curve easing, & efek populer) berhasil di-import dan di-render akurat.
-- [ ] **Tes Cross-Tier:** Project Tier 3 (`RGBA16F` + Optical Flow + 32x Motion Blur + 4K) dibuka di HP Tier 1 Android 9 → terbuka tanpa crash dengan *graceful degradation* otomatis.
-- [ ] **Audit GPL v3.0:** `LICENSE` & `THIRD_PARTY_NOTICES.md` lengkap mencakup `Open-Motion`, `LibreCuts`, `FFmpeg`, `Oboe`, `FreeType`, `HarfBuzz`, `lyon`, `glam`, `quick-xml`.
+- [ ] **Tes 2.5D & Vector:** Komposisi 2.5D dengan 1 Camera bergerak + 10 layer 3D + 2 Vector Shape dengan Trim-Path & Shape Repeater + 1 animated Bezier Mask + 1 Luma Track Matte + Motion Blur ter-render 100% WYSIWYG antara preview dan export MP4.
+- [ ] **Tes AE `.ffx` (Best-Effort):** Minimal **10 fixture `.ffx` open/synthetic** (termasuk `Separated Dimensions`, `Motion Tile`, `Gaussian Blur`, `wiggle()`, `loopOut()`, `Slider Control`, `S_Shake`, dan 1 plugin asing) lolos `cargo test` & render sukses di Android tanpa crash.
+- [ ] **Tes AM `.xml`:** Minimal **5 fixture `.xml` Alight Motion** (termasuk nested group, parenting, curve easing, & efek populer) berhasil di-import dan di-render akurat.
+- [ ] **Tes Cross-Tier:** Project Tier 3 (`RGBA16F` + Optical Flow + 32x Motion Blur + 4K) dibuka di **ASUS ZenFone Max Pro M1 (Android 9, Tier 1)** → terbuka tanpa crash dengan *graceful degradation* otomatis.
+- [ ] **Audit GPL v3.0 & Clean-Room:** `LICENSE` & `THIRD_PARTY_NOTICES.md` lengkap dan seluruh shader terverifikasi 100% clean-room (`ADR-002`).

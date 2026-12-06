@@ -190,8 +190,11 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
 
     for (size_t i = 0; i < plan.commands_len; ++i) {
         const auto& cmd = plan.commands_ptr[i];
+        const uint8_t src_kind = static_cast<uint8_t>(cmd.source_handle >> 56);
+        const uint64_t src_id = cmd.source_handle & 0x00FFFFFFFFFFFFFFULL;
+
         switch (cmd.op) {
-            case BindFbo: {
+            case RenderOp_BindFbo: {
                 if (cmd.target_fbo == AETHER_SCREEN_FBO_SLOT) {
                     glBindFramebuffer(GL_FRAMEBUFFER, 0);
                     glViewport(0, 0, static_cast<GLsizei>(surface_w), static_cast<GLsizei>(surface_h));
@@ -202,20 +205,28 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
                 }
                 break;
             }
-            case Clear: {
+            case RenderOp_Clear: {
                 glClearColor(cmd.color[0], cmd.color[1], cmd.color[2], cmd.color[3]);
                 glClear(GL_COLOR_BUFFER_BIT);
                 break;
             }
-            case DrawTexturedQuad: {
+            case RenderOp_DrawTexturedQuad: {
                 glUseProgram(base_program_);
                 glUniformMatrix4fv(glGetUniformLocation(base_program_, "uMvp"), 1, GL_FALSE, cmd.transform);
                 glUniform4fv(glGetUniformLocation(base_program_, "uColor"), 1, cmd.color);
                 glUniform4fv(glGetUniformLocation(base_program_, "uParams"), 4, cmd.params);
-                glUniform1i(glGetUniformLocation(base_program_, "uUseTexture"), cmd.source_tex_id != 0 ? 1 : 0);
-                if (cmd.source_tex_id != 0) {
+                const bool use_tex = (src_kind != ResourceKind_Solid);
+                glUniform1i(glGetUniformLocation(base_program_, "uUseTexture"), use_tex ? 1 : 0);
+                if (use_tex) {
+                    GLuint gl_tex = 0;
+                    if (src_kind == ResourceKind_FboSlot && src_id < fbos_.size() &&
+                        fbos_.at(static_cast<uint32_t>(src_id)).valid) {
+                        gl_tex = fbos_.at(static_cast<uint32_t>(src_id)).tex_id;
+                    } else if (src_kind == ResourceKind_AssetTexture || src_kind == ResourceKind_TextGlyph) {
+                        gl_tex = static_cast<GLuint>(src_id);
+                    }
                     glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(cmd.source_tex_id));
+                    glBindTexture(GL_TEXTURE_2D, gl_tex);
                     glUniform1i(glGetUniformLocation(base_program_, "uTex0"), 0);
                 }
                 glBindVertexArray(quad_vao_);
@@ -223,10 +234,11 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
                 glBindVertexArray(0);
                 break;
             }
-            case BlitToOutput: {
+            case RenderOp_BlitToOutput: {
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 glViewport(0, 0, static_cast<GLsizei>(surface_w), static_cast<GLsizei>(surface_h));
-                if (cmd.source_tex_id < fbos_.size() && fbos_.at(static_cast<uint32_t>(cmd.source_tex_id)).valid) {
+                if (src_kind == ResourceKind_FboSlot && src_id < fbos_.size() &&
+                    fbos_.at(static_cast<uint32_t>(src_id)).valid) {
                     static constexpr float kIdentity[16] = {
                         2.0f, 0.0f, 0.0f, 0.0f,
                         0.0f, 2.0f, 0.0f, 0.0f,
@@ -234,12 +246,14 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
                         0.0f, 0.0f, 0.0f, 1.0f,
                     };
                     static constexpr float kWhite[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    static constexpr float kZeroParams[16] = {};
                     glUseProgram(base_program_);
                     glUniformMatrix4fv(glGetUniformLocation(base_program_, "uMvp"), 1, GL_FALSE, kIdentity);
                     glUniform4fv(glGetUniformLocation(base_program_, "uColor"), 1, kWhite);
+                    glUniform4fv(glGetUniformLocation(base_program_, "uParams"), 4, kZeroParams);
                     glUniform1i(glGetUniformLocation(base_program_, "uUseTexture"), 1);
                     glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D, fbos_.at(static_cast<uint32_t>(cmd.source_tex_id)).tex_id);
+                    glBindTexture(GL_TEXTURE_2D, fbos_.at(static_cast<uint32_t>(src_id)).tex_id);
                     glUniform1i(glGetUniformLocation(base_program_, "uTex0"), 0);
                     glBindVertexArray(quad_vao_);
                     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -247,7 +261,7 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
                 }
                 break;
             }
-            case RunEffectPass:
+            case RenderOp_RunEffectPass:
             default:
                 break;
         }

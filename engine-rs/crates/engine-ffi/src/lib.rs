@@ -2,6 +2,8 @@ use aether_core_types::{CapabilityFlags, TimeUs};
 use aether_render_plan::{build_smoke_test_plan, RenderCommand, RenderPlanSlice};
 use parking_lot::RwLock;
 
+pub use aether_render_plan::AETHER_SCREEN_FBO_SLOT;
+
 /// Opaque handle owning all Rust engine state safely behind a RwLock.
 pub struct EngineHandle {
     state: RwLock<EngineState>,

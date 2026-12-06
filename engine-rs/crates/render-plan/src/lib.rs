@@ -1,7 +1,8 @@
 pub mod command;
 
 pub use command::{
-    BlendMode, RenderCommand, RenderOp, RenderPlan, RenderPlanSlice, SCREEN_FBO_SLOT,
+    pack_resource_handle, unpack_resource_id, unpack_resource_kind, BlendMode, RenderCommand,
+    RenderOp, RenderPlan, RenderPlanSlice, ResourceKind, AETHER_SCREEN_FBO_SLOT,
 };
 
 use aether_core_types::{CapabilityFlags, TimeUs};

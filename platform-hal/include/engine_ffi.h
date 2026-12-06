@@ -5,45 +5,67 @@
 
 #include <stdarg.h>
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 
-#define AETHER_SCREEN_FBO_SLOT 0xFFFFFFFFu
+#define AETHER_SCREEN_FBO_SLOT 4294967295
 
-typedef enum BlendMode {
-    Normal = 0,
-    Multiply = 1,
-    Screen = 2,
-    Overlay = 3,
-    Darken = 4,
-    Lighten = 5,
-    ColorDodge = 6,
-    ColorBurn = 7,
-    HardLight = 8,
-    SoftLight = 9,
-    Difference = 10,
-    Exclusion = 11,
-    Add = 12,
-    Subtract = 13,
-} BlendMode;
+enum BlendMode {
+    BlendMode_Normal = 0,
+    BlendMode_Multiply = 1,
+    BlendMode_Screen = 2,
+    BlendMode_Overlay = 3,
+    BlendMode_Darken = 4,
+    BlendMode_Lighten = 5,
+    BlendMode_ColorDodge = 6,
+    BlendMode_ColorBurn = 7,
+    BlendMode_HardLight = 8,
+    BlendMode_SoftLight = 9,
+    BlendMode_Difference = 10,
+    BlendMode_Exclusion = 11,
+    BlendMode_Add = 12,
+    BlendMode_Subtract = 13,
+};
+typedef uint8_t BlendMode;
 
-typedef enum DeviceTier {
-    Entry = 1,
-    MidRange = 2,
-    HighEnd = 3,
-} DeviceTier;
+enum DeviceTier {
+    DeviceTier_Entry = 1,
+    DeviceTier_MidRange = 2,
+    DeviceTier_HighEnd = 3,
+};
+typedef uint8_t DeviceTier;
 
-typedef enum RenderOp {
-    Clear = 0,
-    BindFbo = 1,
-    DrawTexturedQuad = 2,
-    RunEffectPass = 3,
-    BlitToOutput = 4,
-} RenderOp;
+enum RenderOp {
+    RenderOp_Clear = 0,
+    RenderOp_BindFbo = 1,
+    RenderOp_DrawTexturedQuad = 2,
+    RenderOp_RunEffectPass = 3,
+    RenderOp_BlitToOutput = 4,
+};
+typedef uint32_t RenderOp;
 
+/**
+ * High-8-bit namespace tag for `RenderCommand::source_tex_id` / `aux_tex_id`
+ * so FBO slots, GPU textures, external OES video frames, and text glyphs never collide.
+ */
+enum ResourceKind {
+    ResourceKind_Solid = 0,
+    ResourceKind_FboSlot = 1,
+    ResourceKind_AssetTexture = 2,
+    ResourceKind_ExternalOes = 3,
+    ResourceKind_TextGlyph = 4,
+};
+typedef uint8_t ResourceKind;
+
+/**
+ * Opaque handle owning all Rust engine state safely behind a RwLock.
+ */
 typedef struct EngineHandle EngineHandle;
 
+/**
+ * Hardware capabilities probed on device startup (Android JNI / Desktop).
+ * Shared directly across C-ABI with platform-hal.
+ */
 typedef struct CapabilityFlags {
     uint8_t tier;
     uint8_t gles_major;
@@ -57,24 +79,35 @@ typedef struct CapabilityFlags {
     uint8_t force_unlock_override;
 } CapabilityFlags;
 
+/**
+ * Flat C-ABI GPU command emitted by Rust Render Planner and executed by C++ RenderHAL.
+ */
 typedef struct RenderCommand {
-    enum RenderOp op;
+    RenderOp op;
     uint32_t target_fbo;
-    uint64_t source_tex_id;
-    uint64_t aux_tex_id;
+    /**
+     * Typed resource handle packed via `pack_resource_handle(ResourceKind, id)`.
+     */
+    uint64_t source_handle;
+    /**
+     * Optional secondary typed handle (transition B / track matte / mask).
+     */
+    uint64_t aux_handle;
     uint32_t shader_id;
     uint8_t blend_mode;
-    uint8_t is_external_oes;
-    uint8_t _pad[2];
+    uint8_t _pad[3];
     float transform[16];
     float color[4];
     float params[16];
 } RenderCommand;
 
+/**
+ * FFI-safe slice returned to C++ RenderHAL. Must be freed via `engine_free_plan`.
+ */
 typedef struct RenderPlanSlice {
     struct RenderCommand *commands_ptr;
-    size_t commands_len;
-    size_t commands_cap;
+    uintptr_t commands_len;
+    uintptr_t commands_cap;
     uint32_t render_width;
     uint32_t render_height;
     uint16_t required_fbo_slots;
@@ -87,18 +120,44 @@ extern "C" {
 
 struct EngineHandle *engine_create(void);
 
+/**
+ * # Safety
+ * `handle` must be either null or a valid pointer returned by `engine_create`,
+ * and must not be used after this call.
+ */
 void engine_destroy(struct EngineHandle *handle);
 
+/**
+ * # Safety
+ * `handle` must be a valid non-null pointer returned by `engine_create`.
+ */
 void engine_set_capabilities(struct EngineHandle *handle, struct CapabilityFlags flags);
 
+/**
+ * # Safety
+ * `handle` must be a valid non-null pointer returned by `engine_create`.
+ */
 struct CapabilityFlags engine_get_capabilities(const struct EngineHandle *handle);
 
+/**
+ * Plans a single GPU frame deterministically for either preview or export.
+ * Returned `RenderPlanSlice` must be released via `engine_free_plan`.
+ *
+ * # Safety
+ * `handle` must be a valid non-null pointer returned by `engine_create`.
+ */
 struct RenderPlanSlice engine_plan_frame(const struct EngineHandle *handle,
                                          int64_t time_us,
                                          uint32_t viewport_w,
                                          uint32_t viewport_h,
                                          uint8_t is_export);
 
+/**
+ * Releases command buffer memory allocated by `engine_plan_frame`.
+ *
+ * # Safety
+ * `plan` must have been returned by `engine_plan_frame` and not previously freed.
+ */
 void engine_free_plan(struct RenderPlanSlice plan);
 
 #ifdef __cplusplus

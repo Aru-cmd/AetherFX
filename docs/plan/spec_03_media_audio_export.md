@@ -1,7 +1,7 @@
 # Spec 03 — Fase 1–2 NLE: MediaHAL, Audio Studio, Text Pro, Export WYSIWYG & Persistence (Sprint 06–09)
 
-> **Parent Index:** [plan_index.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/plan_index.md)
-> **Referensi Lokal:** `LibreCuts` (`ExportService.kt`, `ProxyGenerationService.kt`, `AudioWaveformExtractor.kt`, `AudioAnalyzer.kt`, `SubtitleParser.kt`, `FontManager.kt`, `MediaPickerBottomSheet.kt`) di [reference_codebases.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/reference_codebases.md).
+> **Parent Index:** [plan_index.md](plan_index.md)
+> **Referensi Lokal:** `LibreCuts` (`ExportService.kt`, `ProxyGenerationService.kt`, `AudioWaveformExtractor.kt`, `AudioAnalyzer.kt`, `SubtitleParser.kt`, `FontManager.kt`, `MediaPickerBottomSheet.kt`) di [reference_codebases.md](reference_codebases.md).
 
 ---
 
@@ -14,6 +14,14 @@
   2. Buat `ASurfaceTexture` / `SurfaceTexture` dengan `GL_TEXTURE_EXTERNAL_OES` pada EGLContext milik `RenderThread`.
   3. Feed NAL packet (`H.264` / `HEVC` / `VP9`) dari FFmpeg demuxer langsung ke `AMediaCodec_queueInputBuffer`.
   4. `AMediaCodec_releaseOutputBuffer(codec, idx, /*render=*/true)` → `updateTexImage()` + ambil `4x4` `STMatrix` untuk koreksi orientasi/crop video → langsung dipakai oleh `Gles3Executor` shader `oes_yuv_to_rgba.frag` (**0 CPU copy, 0 `glReadPixels`**).
+- **Color Management & HDR Input Tone-Mapping (`ADR-006`):**
+  - Baca metadata color space dari FFmpeg/MediaCodec (`BT.601`, `BT.709`, `BT.2020`, transfer `SDR` / `HLG` / `PQ HDR10`).
+  - Footage kamera HP modern yang direkam dalam **HDR10/HLG** otomatis melewati shader **ACES/Reinhard Filmic Tone-Mapping** ke SDR saat proyek berada di mode SDR (mencegah warna pudar/washed-out!).
+- **Android 15 Compliance & Permissions (`ADR-007`):**
+  - `ExportService` mendeklarasikan `android:foregroundServiceType="mediaProcessing"` (API 35+, fallback `dataSync` API 28–34) + izin `POST_NOTIFICATIONS` (API 33+).
+  - Media picker memakai Android Photo Picker / SAF sebagai jalur utama + izin media adaptif (`READ_EXTERNAL_STORAGE` API 28–32, `READ_MEDIA_*` API 33+, partial access API 34+).
+  - Prebuilt FFmpeg `.so` wajib di-link dengan **16 KB page alignment** (`-Wl,-z,max-page-size=16384`).
+- **Distribusi (`ADR-009`):** Channel utama rilis = **GitHub Releases + Obtainium** (mendukung prebuilt FFmpeg GPLv3); Play Store di `v1.0`; recipe build-from-source khusus F-Droid di `v1.0+`.
 - **Audio Decode Track:** FFmpeg `avcodec` decode stream audio menjadi planar/interleaved `f32` `48000 Hz` stereo (via `libswresample`) masuk ke buffer yang bisa dibaca Rust `audio-dsp`.
 
 ### 6.2. `platform-hal/audio_hal` + `engine-rs/crates/audio-dsp` (Master Clock Sync)
@@ -81,13 +89,14 @@
 - **Font Manager:** Scan font bawaan app + folder custom font user (`.ttf`/`.otf`, mengacu `LibreCuts/FontManager.kt`).
 - **Subtitle `.srt` Importer:** Parser `.srt` di Rust `project-io` (mengacu `LibreCuts/SubtitleParser.kt`) → batch-create `LayerSource::Text` dalam 1 transaction Undo.
 
-### 9.2. Native Project Persistence & `.bundle` ZIP (`crates/project-io`)
-- **Format Native (`.omproj` / JSON versioned `schema_version = 1`):**
+### 9.2. Native Project Persistence & `.aefxpkg` ZIP (`crates/project-io`, `ADR-005`)
+- **Format Native (`.aefx` — JSON versioned `schema_version = 1` + migration table):**
   - Menyimpan `Project`, `AssetRegistry` (dengan relative path + content SHA-256 + original URI), `Compositions`, `TemplateSlots`.
-- **Portable Bundle (`.bundle.zip`):** Membungkus `project.json` + `media/` + `fonts/` + `manifest.json` (verifikasi integritas ZIP + tolak bundle rusak, mengacu checklist `Open-Motion`).
-- **Auto-Save & Crash Recovery:** Setiap `commit_transaction` menandai dirty; debounce 5 detik menulis atomic temp file → rename `autosave.json`.
+- **Portable Bundle (`.aefxpkg` ZIP):** Membungkus `project.aefx` + `media/` + `fonts/` + `manifest.json` (verifikasi integritas ZIP + tolak bundle rusak, mengacu checklist `Open-Motion`).
+- **Auto-Save & Crash Recovery:** Setiap `commit_transaction` menandai dirty; debounce 5 detik menulis atomic temp file → rename `autosave.aefx`.
 
 ### 9.3. Verification Gate Sprint 06–09 (Exit Fase 2 / `v0.3`)
-- [ ] **Stress Test 15 Menit:** 40 klip video + 4 track audio + 1 track voiceover + `.srt` subtitle di HP **Tier 1 (Android 9, 4GB RAM)** → scrubbing mulus, 0 crash `MediaCodec`, export MP4 1080p selesai 100% dengan A/V drift `< 30ms`.
-- [ ] Export `.bundle.zip` → hapus project lokal → import `.bundle.zip` di HP lain → seluruh media, font custom, audio envelope, dan keyframe kembali 100% identik.
+- [ ] **Stress Test 15 Menit (ASUS ZenFone Max Pro M1, Android 9, Tier 1):** 40 klip video + 4 track audio + 1 track voiceover + `.srt` subtitle → scrubbing mulus, 0 crash `MediaCodec`, export MP4 1080p selesai 100% dengan A/V drift `< 30ms`.
+- [ ] Export `.aefxpkg` → hapus project lokal → import `.aefxpkg` di HP lain → seluruh media, font custom, audio envelope, dan keyframe kembali 100% identik.
 - [ ] Reverse video 1080p otomatis membuat proxy 540p all-intra dan scrubbing mundur berjalan lancar.
+- [ ] Footage HDR10/HLG dari kamera HP modern ter-tone-map normal (warna tidak pudar) saat preview & export SDR.

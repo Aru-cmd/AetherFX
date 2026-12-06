@@ -1,6 +1,6 @@
 # Spec 01 — Fase 0: Pondasi Monorepo Hybrid, C-ABI & RenderHAL (Sprint 01–02)
 
-> **Parent Index:** [plan_index.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/plan_index.md)
+> **Parent Index:** [plan_index.md](plan_index.md)
 > **Target Milestone:** *Hello GPU Frame 60fps: Rust Core menyusun `RenderPlan` → dikirim via C-ABI → dieksekusi C++ `Gles3Executor` ke Android `SurfaceView` (Min SDK 28 / Android 9+) dengan CI hijau.*
 
 ---
@@ -75,13 +75,23 @@
 Prinsip: Rust **TIDAK PERNAH** memanggil fungsi OpenGL. Rust menghasilkan array datar (`Vec<RenderCommand>`) yang dibaca secara berurutan oleh C++ `Gles3Executor` dalam 1 pass tanpa alokasi heap tambahan di sisi C++:
 
 ```rust
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceKind {
+    Solid = 0,
+    FboSlot = 1,
+    AssetTexture = 2,
+    ExternalOes = 3,
+    TextGlyph = 4,
+}
+
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderOp {
     Clear = 0,
-    BindFbo = 1,          // fbo_slot = 0xFFFF_FFFF means default screen surface
-    DrawTexturedQuad = 2, // draws source texture/FBO with Mat4 + opacity + blend_mode
-    RunEffectPass = 3,    // shader_id + up to 16 float uniforms + input FBO slot
+    BindFbo = 1,          // target_fbo = AETHER_SCREEN_FBO_SLOT means default screen surface
+    DrawTexturedQuad = 2, // draws source_handle with Mat4 + opacity + blend_mode
+    RunEffectPass = 3,    // shader_id + up to 16 float uniforms + typed source/aux handles
     BlitToOutput = 4,     // final present blit with preview_scale handling
 }
 
@@ -89,22 +99,22 @@ pub enum RenderOp {
 #[derive(Debug, Clone, Copy)]
 pub struct RenderCommand {
     pub op: RenderOp,
-    pub target_fbo: u32,       // FBO pool slot index (0xFFFFFFFF = screen)
-    pub source_tex_id: u64,    // Asset/Video texture handle or FBO slot
-    pub aux_tex_id: u64,       // Optional second input (Transition / Track Matte / Mask)
-    pub shader_id: u32,        // Registered GLSL shader ID
+    pub target_fbo: u32,       // FBO pool slot index (AETHER_SCREEN_FBO_SLOT = screen)
+    pub source_handle: u64,    // Typed handle: high 8 bits = ResourceKind, low 56 bits = ID (ADR-004)
+    pub aux_handle: u64,       // Optional second typed handle (Transition B / Track Matte / Mask)
+    pub shader_id: u32,        // Registered clean-room GLSL shader ID
     pub blend_mode: u8,        // 0 = Normal, 1 = Multiply, ... 13 = Subtract
-    pub is_external_oes: u8,   // 1 = GL_TEXTURE_EXTERNAL_OES (AMediaCodec zero-copy)
-    pub _pad: [u8; 2],
+    pub _pad: [u8; 3],
     pub transform: [f32; 16],  // Column-major 4x4 MVP matrix
-    pub color: [f32; 4],       // Clear color / tint / solid color (RGBA linear/sRGB)
+    pub color: [f32; 4],       // Clear color / tint / solid color (premultiplied RGBA)
     pub params: [f32; 16],     // Packed shader uniforms (uParams[0..15])
 }
 
 #[repr(C)]
 pub struct RenderPlanSlice {
-    pub commands_ptr: *const RenderCommand,
+    pub commands_ptr: *mut RenderCommand,
     pub commands_len: usize,
+    pub commands_cap: usize,
     pub render_width: u32,
     pub render_height: u32,
     pub required_fbo_slots: u16,
@@ -112,9 +122,13 @@ pub struct RenderPlanSlice {
 }
 ```
 
-### 1.4. Kontrak Fungsi C-ABI (`engine_ffi.h`)
+### 1.4. Kontrak Fungsi C-ABI (`engine_ffi.h`) & Concurrency (`ADR-003`)
+- **cbindgen Strict Sync:** `cbindgen.toml` wajib memakai `[enum] prefix_with_name = true` (mencegah bentrok simbol global C seperti `Clear`/`Normal`) dan diverifikasi dengan `diff -u` di CI (`rust-core-ci.yml`).
 - **Memory Ownership Rule:** Semua pointer yang dikembalikan oleh Rust (`EngineHandle*`, `RenderPlanSlice`) **WAJIB** dibebaskan lewat fungsi Rust (`engine_destroy`, `engine_free_plan`), tidak pernah `free()`/`delete` dari C++.
-- **Thread Safety Rule:** `EngineHandle` membungkus state dengan `parking_lot::RwLock` — UI thread boleh menulis command (edit), Render thread & Audio thread membaca snapshot konsisten tanpa *data race*.
+- **Lock-Free Threading Rule (`ADR-003`):** Mulai Sprint 03, state proyek disimpan sebagai immutable `Arc<ProjectSnapshot>` lewat **`arc-swap`**. UI thread melakukan atomic swap saat edit; **Render thread & Oboe Audio thread membaca snapshot secara 100% lock-free** (tidak boleh ada mutex/RwLock pada Oboe callback!).
+- **Android 15 Compliance (`ADR-007`):** Seluruh native library (`.so` Rust & C++) wajib di-link dengan **16 KB page alignment** (`-Wl,-z,max-page-size=16384`).
+- **Primary Reference Device (`ADR-009`):** **ASUS ZenFone Max Pro M1** (Snapdragon 636, Adreno 509, Android 9 / API 28 — Tier 1).
+- **Tech Debt Fase 0 Tercatat:** Smoke-test `jni_bridge.cpp` saat ini memakai mutex polling loop & `glGetUniformLocation` per-frame; wajib di-upgrade menjadi dedicated command queue + cached uniform table pada **Sprint 04**.
 - Fungsi Fase 0:
   - `EngineHandle* engine_create(void);`
   - `void engine_destroy(EngineHandle* handle);`

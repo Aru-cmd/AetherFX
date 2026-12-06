@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "engine-rs/**"
+      - "platform-hal/include/engine_ffi.h"
       - ".github/workflows/rust-core-ci.yml"
   pull_request:
     paths:
       - "engine-rs/**"
+      - "platform-hal/include/engine_ffi.h"
       - ".github/workflows/rust-core-ci.yml"
   workflow_dispatch:
 
@@ -38,8 +40,8 @@ jobs:
       - name: Run Rust Core unit tests
         run: cargo test --workspace --verbose
 
-      - name: Verify cbindgen header generation
+      - name: Verify cbindgen header matches committed engine_ffi.h
         run: |
           cargo install cbindgen --locked
           cbindgen --config crates/engine-ffi/cbindgen.toml --crate aether-engine-ffi --output /tmp/engine_ffi_gen.h crates/engine-ffi
-          head -n 40 /tmp/engine_ffi_gen.h
+          diff -u ../platform-hal/include/engine_ffi.h /tmp/engine_ffi_gen.h

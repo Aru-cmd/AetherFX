@@ -1,7 +1,7 @@
 # Spec 02 — Fase 1 Core: AE-Superset Scene Graph, Animasi, 10 Shader Inti & Timeline UI v1 (Sprint 03–05)
 
-> **Parent Index:** [plan_index.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/plan_index.md)
-> **Referensi Lokal:** `Open-Motion` (`AnimationEngine` L10303, `HistoryManager` L10954, `Renderer` L14345) & `LibreCuts` (`TrackTrimView.kt`, `TimeRulerView.kt`) di [reference_codebases.md](file:///data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7402c0aa-fa52-44be-91c9-a01868be9bba/reference_codebases.md).
+> **Parent Index:** [plan_index.md](plan_index.md)
+> **Referensi Lokal:** `Open-Motion` (`AnimationEngine` L10303, `HistoryManager` L10954, `Renderer` L14345) & `LibreCuts` (`TrackTrimView.kt`, `TimeRulerView.kt`) di [reference_codebases.md](reference_codebases.md).
 
 ---
 
@@ -76,17 +76,26 @@ pub struct Keyframe<T> {
   5. **Spatial Bezier Path (Position):** Jika `spatial_out_tangent` / `spatial_in_tangent` hadir, evaluasi posisi pada cubic Bezier 3D menggunakan panjang busur (*arc-length LUT 32-segmen*) agar kecepatan gerak mengikuti Temporal Ease secara akurat.
   6. **Expression Hook:** Jika `prop.expression.is_some()`, evaluasi dilakukan setelah nilai keyframe dasar (di Fase 1 pass-through; di Fase 5 memanggil Mini AE Expression Evaluator).
 
-### 3.3. `crates/history` (Transaction Undo/Redo)
+### 3.3. `crates/history` (Transaction Undo/Redo) & `ADR-003` Concurrency + UI Bridge
 - Menggunakan pola **Command + Inverse Delta** (hemat memori dibanding deep-clone seluruh project di setiap geseran slider!).
 - **Gesture Coalescing (`begin_transaction(label)` / `commit_transaction()`):** Saat user men-drag posisi layer atau slider blur 60 kali dalam 1 detik, seluruh update digabung menjadi **1 entry Undo**.
 - Maksimal stack default: **100 langkah** (configurable).
+- **Immutable Snapshot Publication (`arc-swap`):** Setelah setiap command diterapkan, engine menerbitkan `Arc<ProjectSnapshot>` baru secara atomik agar Render Thread dan Oboe Audio Thread membaca tanpa lock.
+- **UI ↔ Rust Contract (`Mozilla UniFFI` — `ADR-003`):**
+  - Seluruh API editing & read-model untuk Kotlin Jetpack Compose diekspos melalui **UniFFI** (tanpa menulis JNI boilerplate manual):
+    - `dispatch_command(cmd: EditCommand) -> Result<StateVersion, EditError>`
+    - `get_timeline_snapshot(comp_id: Uuid) -> TimelineReadModel` (daftar track, layer bounds, keyframe markers, magnetic flag, undo/redo availability)
+    - `get_layer_inspector(layer_id: Uuid, time_us: i64) -> LayerInspectorReadModel`
+    - `register_state_listener(cb: Box<dyn StateChangeCallback>)` → mendorong `StateVersion` baru ke Kotlin `StateFlow` agar Compose langsung recompose.
 
 ---
 
-## Sprint 04 — `effect-registry`, `render-plan` & 10 Core GLSL Shaders
+## Sprint 04 — `effect-registry`, `render-plan` & 10 Clean-Room Core GLSL Shaders
 
-### 4.1. Standar Konvensi GLSL Shader (GLES 3.0 `#version 300 es`)
-Setiap file shader di `engine-rs/shaders/` **WAJIB** mengikuti kontrak uniform standar agar `Gles3Executor` generik dan tidak perlu kode C++ khusus tiap menambah efek baru:
+### 4.1. Standar Konvensi GLSL Shader (GLES 3.0 `#version 300 es`, Clean-Room `ADR-002` + Single Source `ADR-004`)
+- **Clean-Room Policy:** Semua 10 shader inti (dan semua shader fase lanjutan) ditulis **100% dari nol** berdasarkan rumus grafis publik.
+- **Single Source of Truth:** File `.frag`/`.vert` di `engine-rs/shaders/` di-embed via `include_str!` ke `effect-registry` dengan tabel `shader_id` tunggal; C++ `Gles3Executor` memuat source shader dari Rust saat init dan men-cache seluruh `GLint` uniform location (menghapus tech debt `glGetUniformLocation` per-frame dari Fase 0!).
+- Setiap file shader **WAJIB** mengikuti kontrak uniform standar berikut:
 
 ```glsl
 #version 300 es

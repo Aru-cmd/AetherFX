@@ -23,6 +23,9 @@ add_library(aether_jni SHARED
     jni_bridge.cpp
 )
 
+# ADR-007: Enforce 16 KB ELF page alignment required for Android 15+ devices & Play Store
+target_link_options(aether_jni PRIVATE "-Wl,-z,max-page-size=16384")
+
 target_link_libraries(aether_jni
     PRIVATE
         aether_render_hal
