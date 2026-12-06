@@ -523,9 +523,9 @@ impl AetherEngine {
                 ((*width).max(1) as f32, (*height).max(1) as f32)
             }
             LayerSource::Text { .. } => (comp.width as f32 * 0.6, comp.height as f32 * 0.15),
-            LayerSource::Audio { .. }
-            | LayerSource::NullObject
-            | LayerSource::Camera25D { .. } => (120.0, 120.0),
+            LayerSource::Audio { .. } | LayerSource::NullObject | LayerSource::Camera25D { .. } => {
+                (120.0, 120.0)
+            }
             _ => (comp.width as f32, comp.height as f32),
         };
         let speed = match &layer.source {
