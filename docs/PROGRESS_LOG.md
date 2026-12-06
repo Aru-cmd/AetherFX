@@ -11,3 +11,4 @@
 - **[2026-12-06 18:36]** Gate `M0.3` (APK Debug (minSdk 28, 16KB page aligned) build sukses di GitHub Actions) → **`done`**
 - **[2026-12-06 20:31]** Gate `M0.4` (SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di ASUS Max Pro M1 (Android 9)) → **`done`**
 - **[2026-12-06 20:46]** Sprint `S03` (Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI) → **`in_progress`** — Starting Sprint 03: scene-model, animation, history, arc-swap & UniFFI
+- **[2026-12-06 21:11]** Sprint `S03` (Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI) → **`done`** — Completed scene-model, animation (18 Bezier/AE Ease/Spatial LUT tests), history coalescing, lock-free arc-swap & Mozilla UniFFI Android bridge; CI runs 47658694909, 47658048342, 47658694949 all green (37 Rust tests, 16KB ELF verified on all arm64-v8a .so incl. libjnidispatch.so)

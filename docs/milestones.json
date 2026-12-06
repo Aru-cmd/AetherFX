@@ -5,7 +5,7 @@
   "license": "GPL-3.0",
   "architecture": "Hybrid (Rust Core AE-Superset [arc-swap + UniFFI + cbindgen] + Thin C++20 Platform HAL + Kotlin Compose)",
   "active_milestone": "M1",
-  "active_sprint": "S03",
+  "active_sprint": "S04",
   "milestones": [
     {
       "id": "M0",
@@ -72,7 +72,7 @@
         {
           "id": "S03",
           "title": "Rust scene-model (AE-Superset), animation (Bezier/AE Ease), history, arc-swap & UniFFI",
-          "status": "in_progress",
+          "status": "done",
           "tasks": [
             "scene-model: Project, Composition (Magnetic toggle), LayerSource, Mat4 + Separated Dimensions",
             "animation: Cubic Bezier Newton-Raphson + AE Speed/Influence + Spatial Tangents",
