@@ -4,8 +4,8 @@
   "min_sdk": 28,
   "license": "GPL-3.0",
   "architecture": "Hybrid (Rust Core AE-Superset + Thin C++20 Platform HAL + Kotlin Compose)",
-  "active_milestone": "M0",
-  "active_sprint": "S02",
+  "active_milestone": "M1",
+  "active_sprint": "S03",
   "milestones": [
     {
       "id": "M0",
@@ -29,7 +29,7 @@
         {
           "id": "S02",
           "title": "C++20 GLES3 Executor, DeviceCapabilityProbe & SurfaceView Lifecycle",
-          "status": "in_progress",
+          "status": "done",
           "tasks": [
             "Dedicated RenderThread + EGL_RECORDABLE_ANDROID context",
             "FboPool zero-realloc + Gles3Executor executing Rust RenderCommand",
@@ -43,17 +43,17 @@
         {
           "id": 1,
           "text": "cargo test & clippy hijau di GitHub Actions CI",
-          "done": false
+          "done": true
         },
         {
           "id": 2,
           "text": "cbindgen engine_ffi.h sinkron dan C++ ASan/UBSan test lulus",
-          "done": false
+          "done": true
         },
         {
           "id": 3,
           "text": "APK Debug (minSdk 28) build sukses di GitHub Actions",
-          "done": false
+          "done": true
         },
         {
           "id": 4,

@@ -1,8 +1,8 @@
 # AetherFX — Milestone & Sprint Tracker
 
 > **Package ID:** `id.ryzaru.effect` | **Min SDK:** `28 (Android 9+)` | **License:** `GPL-3.0`
-> **Active Focus:** Milestone **`M0`** · Sprint **`S02`**
-> **Overall Sprints:** `[#---------------] 6% (1/18)` · **Verification Gates:** `[----------------] 0% (0/16)`
+> **Active Focus:** Milestone **`M1`** · Sprint **`S03`**
+> **Overall Sprints:** `[##--------------] 11% (2/18)` · **Verification Gates:** `[###-------------] 19% (3/16)`
 
 *(Auto-generated from `docs/milestones.json` via `python3 scripts/milestone.py render` — jangan edit manual.)*
 
@@ -12,7 +12,7 @@
 
 | ID | Versi | Milestone | Sprints | Gates | Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **M0** | `v0.0-alpha` | Pondasi Monorepo Hybrid, C-ABI, RenderHAL GLES3 & CI | `1/2` | `0/4` | [`spec_01_foundation_abi_hal.md`](plan/spec_01_foundation_abi_hal.md) |
+| **M0** | `v0.0-alpha` | Pondasi Monorepo Hybrid, C-ABI, RenderHAL GLES3 & CI | `2/2` | `3/4` | [`spec_01_foundation_abi_hal.md`](plan/spec_01_foundation_abi_hal.md) |
 | **M1** | `v0.1` | MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End) | `0/4` | `0/3` | [`spec_02_scene_graph_animation.md`](plan/spec_02_scene_graph_animation.md) |
 | **M2** | `v0.3` | Porsi KineMaster (NLE Video Panjang, Audio Studio & Text Pro) | `0/3` | `0/2` | [`spec_03_media_audio_export.md`](plan/spec_03_media_audio_export.md) |
 | **M3** | `v0.5` | Porsi Alight Motion Core (Graph Editor, Compositing & 60-100+ Shaders) | `0/4` | `0/2` | [`spec_04_motion_compositing_presets.md`](plan/spec_04_motion_compositing_presets.md) |
@@ -22,7 +22,7 @@
 ---
 
 ## M0 (Fase 0 · `v0.0-alpha`) — Pondasi Monorepo Hybrid, C-ABI, RenderHAL GLES3 & CI
-**Progress:** `[########--------] 50% (1/2)` · **Spec:** [`docs/plan/spec_01_foundation_abi_hal.md`](../docs/plan/spec_01_foundation_abi_hal.md)
+**Progress:** `[################] 100% (2/2)` · **Spec:** [`docs/plan/spec_01_foundation_abi_hal.md`](../docs/plan/spec_01_foundation_abi_hal.md)
 
 ### ✅ S01 — Monorepo Scaffolding, Rust Workspace, C-ABI & CI (`done`)
 - [x] Init repo GPLv3, THIRD_PARTY_NOTICES, docs/plan, Milestone Tracker
@@ -31,17 +31,17 @@
 - [x] Create Android Compose shell (id.ryzaru.effect, minSdk 28) + core-bridge
 - [x] Setup GitHub Actions CI (rust-core-ci, hal-ci, android-build)
 
-### 🚧 S02 — C++20 GLES3 Executor, DeviceCapabilityProbe & SurfaceView Lifecycle (`in_progress`)
-- [ ] Dedicated RenderThread + EGL_RECORDABLE_ANDROID context
-- [ ] FboPool zero-realloc + Gles3Executor executing Rust RenderCommand
-- [ ] DeviceCapabilityProbe (RAM, GLES/Vulkan, FP16, MediaCodec -> Tier 1/2/3)
-- [ ] JNI EngineSession + synchronous SurfaceView lifecycle barrier
-- [ ] Debug HUD 60fps animated quad verified on Android 9+
+### ✅ S02 — C++20 GLES3 Executor, DeviceCapabilityProbe & SurfaceView Lifecycle (`done`)
+- [x] Dedicated RenderThread + EGL_RECORDABLE_ANDROID context
+- [x] FboPool zero-realloc + Gles3Executor executing Rust RenderCommand
+- [x] DeviceCapabilityProbe (RAM, GLES/Vulkan, FP16, MediaCodec -> Tier 1/2/3)
+- [x] JNI EngineSession + synchronous SurfaceView lifecycle barrier
+- [x] Debug HUD 60fps animated quad verified on Android 9+
 
 **Verification Gates:**
-- [ ] **Gate M0.1:** cargo test & clippy hijau di GitHub Actions CI
-- [ ] **Gate M0.2:** cbindgen engine_ffi.h sinkron dan C++ ASan/UBSan test lulus
-- [ ] **Gate M0.3:** APK Debug (minSdk 28) build sukses di GitHub Actions
+- [x] **Gate M0.1:** cargo test & clippy hijau di GitHub Actions CI
+- [x] **Gate M0.2:** cbindgen engine_ffi.h sinkron dan C++ ASan/UBSan test lulus
+- [x] **Gate M0.3:** APK Debug (minSdk 28) build sukses di GitHub Actions
 - [ ] **Gate M0.4:** SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di Android 9+
 
 ## M1 (Fase 1 · `v0.1`) — MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End)

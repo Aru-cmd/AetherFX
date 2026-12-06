@@ -2,3 +2,7 @@
 
 - **[2026-12-06 18:03]** Sprint `S01` (Monorepo Scaffolding, Rust Workspace, C-ABI & CI) → **`done`** — Scaffolded AetherFX hybrid monorepo (Rust workspace + cbindgen + Thin C++20 GLES3 HAL + Android Compose id.ryzaru.effect minSdk 28 + GitHub Actions CI + Milestone Tracker)
 - **[2026-12-06 18:05]** Sprint `S02` (C++20 GLES3 Executor, DeviceCapabilityProbe & SurfaceView Lifecycle) → **`in_progress`** — Implemented live FPS HUD, Force Tier 3 Override toggle, and EGL VSync pacing; pushing to GitHub Actions CI
+- **[2026-12-06 18:14]** Sprint `S02` (C++20 GLES3 Executor, DeviceCapabilityProbe & SurfaceView Lifecycle) → **`done`** — All 3 GitHub Actions CI workflows GREEN (Rust Core CI #47642232985, Platform HAL C++20 ASan/UBSan #47642073118, Android APK Build minSdk 28 #47642438589)
+- **[2026-12-06 18:14]** Gate `M0.1` (cargo test & clippy hijau di GitHub Actions CI) → **`done`**
+- **[2026-12-06 18:14]** Gate `M0.2` (cbindgen engine_ffi.h sinkron dan C++ ASan/UBSan test lulus) → **`done`**
+- **[2026-12-06 18:14]** Gate `M0.3` (APK Debug (minSdk 28) build sukses di GitHub Actions) → **`done`**
