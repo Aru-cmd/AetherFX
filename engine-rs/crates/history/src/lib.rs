@@ -287,11 +287,7 @@ impl HistoryManager {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo_stack.is_empty()
-            || self
-                .active_tx
-                .as_ref()
-                .is_some_and(|tx| !tx.ops.is_empty())
+        !self.undo_stack.is_empty() || self.active_tx.as_ref().is_some_and(|tx| !tx.ops.is_empty())
     }
 
     pub fn can_redo(&self) -> bool {
@@ -508,7 +504,9 @@ fn apply_command(
             }
             let layer_id = layer.id;
             let touches_spine = layer.track_index == 0;
-            let idx = insert_index.unwrap_or(comp.layers.len()).min(comp.layers.len());
+            let idx = insert_index
+                .unwrap_or(comp.layers.len())
+                .min(comp.layers.len());
             comp.layers.insert(idx, *layer);
             let mut ops = vec![ReversibleOp::RemoveLayer { comp_id, layer_id }];
             if touches_spine && comp.magnetic_primary_track {

@@ -175,11 +175,7 @@ impl TransformComponent {
                 Some("ADBE Rotate Z"),
                 [0.0, 0.0, 0.0],
             ),
-            opacity: AnimatableProperty::new_static(
-                "transform.opacity",
-                Some("ADBE Opacity"),
-                1.0,
-            ),
+            opacity: AnimatableProperty::new_static("transform.opacity", Some("ADBE Opacity"), 1.0),
         }
     }
 

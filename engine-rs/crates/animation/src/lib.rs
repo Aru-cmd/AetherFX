@@ -62,11 +62,7 @@ mod tests {
             200.0,
             InterpolationType::Linear,
         ));
-        prop.upsert_keyframe(Keyframe::new(
-            TimeUs::ZERO,
-            0.0,
-            InterpolationType::Linear,
-        ));
+        prop.upsert_keyframe(Keyframe::new(TimeUs::ZERO, 0.0, InterpolationType::Linear));
         prop.upsert_keyframe(Keyframe::new(
             TimeUs::from_millis(1_000),
             50.0,
@@ -88,11 +84,7 @@ mod tests {
     #[test]
     fn hold_interpolation_steps_cleanly() {
         let mut prop = AnimatableProperty::new_static("step", None, 0.0f32);
-        prop.upsert_keyframe(Keyframe::new(
-            TimeUs::ZERO,
-            10.0,
-            InterpolationType::Hold,
-        ));
+        prop.upsert_keyframe(Keyframe::new(TimeUs::ZERO, 10.0, InterpolationType::Hold));
         prop.upsert_keyframe(Keyframe::new(
             TimeUs::from_millis(1_000),
             90.0,
