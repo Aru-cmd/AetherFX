@@ -1,8 +1,8 @@
 # AetherFX — Milestone & Sprint Tracker
 
 > **Package ID:** `id.ryzaru.effect` | **Min SDK:** `28 (Android 9+)` | **License:** `GPL-3.0`
-> **Active Focus:** Milestone **`M0`** · Sprint **`S02`**
-> **Overall Sprints:** `[##--------------] 11% (2/18)` · **Verification Gates:** `[###-------------] 19% (3/16)`
+> **Active Focus:** Milestone **`M1`** · Sprint **`S03`**
+> **Overall Sprints:** `[##--------------] 11% (2/18)` · **Verification Gates:** `[####------------] 25% (4/16)`
 
 *(Auto-generated from `docs/milestones.json` via `python3 scripts/milestone.py render` — jangan edit manual.)*
 
@@ -12,7 +12,7 @@
 
 | ID | Versi | Milestone | Sprints | Gates | Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **M0** | `v0.0-alpha` | Pondasi Monorepo Hybrid, C-ABI, RenderHAL GLES3 & CI | `2/2` | `3/4` | [`spec_01_foundation_abi_hal.md`](plan/spec_01_foundation_abi_hal.md) |
+| **M0** | `v0.0-alpha` | Pondasi Monorepo Hybrid, C-ABI, RenderHAL GLES3 & CI | `2/2` | `4/4` | [`spec_01_foundation_abi_hal.md`](plan/spec_01_foundation_abi_hal.md) |
 | **M1** | `v0.1` | MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End) | `0/4` | `0/3` | [`spec_02_scene_graph_animation.md`](plan/spec_02_scene_graph_animation.md) |
 | **M2** | `v0.3` | Porsi KineMaster (NLE Video Panjang, Audio Studio & Text Pro) | `0/3` | `0/2` | [`spec_03_media_audio_export.md`](plan/spec_03_media_audio_export.md) |
 | **M3** | `v0.5` | Porsi Alight Motion Core (Graph Editor, Text Animator, Compositing & 60+ Clean-Room Shaders) | `0/4` | `0/2` | [`spec_04_motion_compositing_presets.md`](plan/spec_04_motion_compositing_presets.md) |
@@ -42,7 +42,7 @@
 - [x] **Gate M0.1:** cargo test & clippy hijau di GitHub Actions CI
 - [x] **Gate M0.2:** cbindgen engine_ffi.h sinkron via CI diff -u (enum prefixed) & C++ ASan/UBSan test lulus
 - [x] **Gate M0.3:** APK Debug (minSdk 28, 16KB page aligned) build sukses di GitHub Actions
-- [ ] **Gate M0.4:** SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di ASUS Max Pro M1 (Android 9)
+- [x] **Gate M0.4:** SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di ASUS Max Pro M1 (Android 9)
 
 ## M1 (Fase 1 · `v0.1`) — MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End)
 **Progress:** `[----------------] 0% (0/4)` · **Spec:** [`docs/plan/spec_02_scene_graph_animation.md`](../docs/plan/spec_02_scene_graph_animation.md)

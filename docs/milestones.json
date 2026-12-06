@@ -4,8 +4,8 @@
   "min_sdk": 28,
   "license": "GPL-3.0",
   "architecture": "Hybrid (Rust Core AE-Superset [arc-swap + UniFFI + cbindgen] + Thin C++20 Platform HAL + Kotlin Compose)",
-  "active_milestone": "M0",
-  "active_sprint": "S02",
+  "active_milestone": "M1",
+  "active_sprint": "S03",
   "milestones": [
     {
       "id": "M0",
@@ -58,7 +58,7 @@
         {
           "id": 4,
           "text": "SurfaceView 60fps + DeviceCapabilityProbe stabil 20x rotate/resume di ASUS Max Pro M1 (Android 9)",
-          "done": false
+          "done": true
         }
       ]
     },
