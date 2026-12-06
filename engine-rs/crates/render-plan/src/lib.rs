@@ -40,12 +40,13 @@ pub fn build_smoke_test_plan(
     // 3. Blit FBO 0 to final screen/encoder surface
     commands.push(RenderCommand::blit_to_output(0));
 
+    let _ = is_export;
     RenderPlan {
         commands,
         render_width: w,
         render_height: h,
         required_fbo_slots: 1,
-        use_fp16_fbo: u8::from(!is_export && caps.can_use_fp16_pipeline() || (is_export && caps.can_use_fp16_pipeline())),
+        use_fp16_fbo: u8::from(caps.can_use_fp16_pipeline()),
     }
 }
 

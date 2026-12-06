@@ -29,7 +29,7 @@
         {
           "id": "S02",
           "title": "C++20 GLES3 Executor, DeviceCapabilityProbe & SurfaceView Lifecycle",
-          "status": "pending",
+          "status": "in_progress",
           "tasks": [
             "Dedicated RenderThread + EGL_RECORDABLE_ANDROID context",
             "FboPool zero-realloc + Gles3Executor executing Rust RenderCommand",

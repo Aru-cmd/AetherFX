@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "id.ryzaru.effect.bridge"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         minSdk = 28

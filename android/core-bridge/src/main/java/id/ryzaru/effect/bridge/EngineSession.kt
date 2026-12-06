@@ -43,6 +43,10 @@ class EngineSession : AutoCloseable {
         }
     }
 
+    fun getRenderFps(): Float {
+        return if (nativePtr != 0L) nativeGetFps(nativePtr) else 0f
+    }
+
     override fun close() {
         val ptr = nativePtr
         if (ptr != 0L) {
@@ -69,6 +73,7 @@ class EngineSession : AutoCloseable {
     private external fun nativeAttachSurface(ptr: Long, surface: Surface, width: Int, height: Int)
     private external fun nativeResizeSurface(ptr: Long, width: Int, height: Int)
     private external fun nativeDetachSurface(ptr: Long)
+    private external fun nativeGetFps(ptr: Long): Float
 
     companion object {
         init {

@@ -31,7 +31,7 @@
 - [x] Create Android Compose shell (id.ryzaru.effect, minSdk 28) + core-bridge
 - [x] Setup GitHub Actions CI (rust-core-ci, hal-ci, android-build)
 
-### ⬜ S02 — C++20 GLES3 Executor, DeviceCapabilityProbe & SurfaceView Lifecycle (`pending`)
+### 🚧 S02 — C++20 GLES3 Executor, DeviceCapabilityProbe & SurfaceView Lifecycle (`in_progress`)
 - [ ] Dedicated RenderThread + EGL_RECORDABLE_ANDROID context
 - [ ] FboPool zero-realloc + Gles3Executor executing Rust RenderCommand
 - [ ] DeviceCapabilityProbe (RAM, GLES/Vulkan, FP16, MediaCodec -> Tier 1/2/3)

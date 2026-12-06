@@ -34,6 +34,7 @@ struct NativeSession {
     uint32_t height = 0;
 
     std::atomic<bool> running{false};
+    std::atomic<float> measured_fps{0.0f};
     std::thread render_thread;
 
     void destroy_egl_surface_locked() {
@@ -112,7 +113,11 @@ struct NativeSession {
         running.store(true);
         render_thread = std::thread([this]() {
             const auto start_tp = std::chrono::steady_clock::now();
+            auto fps_window_start = start_tp;
+            uint32_t frames_in_window = 0;
+
             while (running.load()) {
+                bool drew_frame = false;
                 {
                     std::lock_guard<std::mutex> lock(surface_mutex);
                     if (window != nullptr && width > 0 && height > 0) {
@@ -120,17 +125,34 @@ struct NativeSession {
                             init_egl_for_window_locked(window);
                         }
                         if (surface != EGL_NO_SURFACE) {
+                            const auto now = std::chrono::steady_clock::now();
                             const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
-                                std::chrono::steady_clock::now() - start_tp
+                                now - start_tp
                             ).count();
                             RenderPlanSlice plan = engine_plan_frame(engine, elapsed, width, height, 0);
                             executor.execute(plan, width, height);
                             engine_free_plan(plan);
                             eglSwapBuffers(display, surface);
+                            drew_frame = true;
                         }
                     }
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                if (drew_frame) {
+                    ++frames_in_window;
+                    const auto now = std::chrono::steady_clock::now();
+                    const auto win_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        now - fps_window_start
+                    ).count();
+                    if (win_ms >= 500) {
+                        measured_fps.store(
+                            static_cast<float>(frames_in_window) * 1000.0f / static_cast<float>(win_ms)
+                        );
+                        frames_in_window = 0;
+                        fps_window_start = now;
+                    }
+                } else {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                }
             }
             std::lock_guard<std::mutex> lock(surface_mutex);
             destroy_egl_locked();
@@ -235,6 +257,13 @@ Java_id_ryzaru_effect_bridge_EngineSession_nativeDetachSurface(JNIEnv*, jobject,
     }
     session->width = 0;
     session->height = 0;
+}
+
+JNIEXPORT jfloat JNICALL
+Java_id_ryzaru_effect_bridge_EngineSession_nativeGetFps(JNIEnv*, jobject, jlong ptr) {
+    auto* session = reinterpret_cast<NativeSession*>(ptr);
+    if (!session) return 0.0f;
+    return session->measured_fps.load();
 }
 
 }  // extern "C"

@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 /// Canonical timestamp & duration in microseconds (1s = 1_000_000 us).
 /// Never use floating-point seconds for canonical timeline timing.
 #[repr(transparent)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct TimeUs(pub i64);
 
 impl TimeUs {
@@ -52,7 +54,10 @@ pub struct Rational {
 }
 
 impl Rational {
-    pub const FPS_23_976: Self = Self { num: 24_000, den: 1_001 };
+    pub const FPS_23_976: Self = Self {
+        num: 24_000,
+        den: 1_001,
+    };
     pub const FPS_24: Self = Self { num: 24, den: 1 };
     pub const FPS_25: Self = Self { num: 25, den: 1 };
     pub const FPS_30: Self = Self { num: 30, den: 1 };
