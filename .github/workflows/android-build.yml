@@ -93,12 +93,12 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Assemble Debug APK (id.ryzaru.effect)
+      - name: Run Unit Tests & Assemble Debug APK (id.ryzaru.effect)
         working-directory: android
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           export ANDROID_NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
-          gradle :app:assembleDebug --stacktrace
+          gradle :feature-editor:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Verify APK ELF DT_NEEDED (no slashes) & ABI filters
         working-directory: android

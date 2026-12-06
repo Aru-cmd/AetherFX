@@ -2,7 +2,8 @@ use std::collections::VecDeque;
 
 use aether_core_types::TimeUs;
 use aether_scene_model::{
-    EffectInstance, Layer, LayerBlendMode, LayerTimingChange, Project, TransformComponent,
+    EffectInstance, Layer, LayerBlendMode, LayerSource, LayerTimingChange, Project,
+    TransformComponent,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -79,6 +80,11 @@ pub enum EditCommand {
         layer_id: Uuid,
         new_effects: Vec<EffectInstance>,
     },
+    UpdateLayerSource {
+        comp_id: Uuid,
+        layer_id: Uuid,
+        new_source: Box<LayerSource>,
+    },
     SetLayerVisibility {
         comp_id: Uuid,
         layer_id: Uuid,
@@ -103,6 +109,7 @@ impl EditCommand {
             Self::DuplicateLayer { .. } => "Duplicate Layer",
             Self::UpdateTransform { .. } => "Update Transform",
             Self::UpdateEffects { .. } => "Update Effects",
+            Self::UpdateLayerSource { .. } => "Update Layer Source",
             Self::SetLayerVisibility { .. } => "Toggle Layer Visibility",
             Self::SetLayerBlendMode { .. } => "Set Blend Mode",
         }
@@ -142,6 +149,11 @@ pub enum ReversibleOp {
         comp_id: Uuid,
         layer_id: Uuid,
         effects: Vec<EffectInstance>,
+    },
+    SetLayerSource {
+        comp_id: Uuid,
+        layer_id: Uuid,
+        source: Box<LayerSource>,
     },
     SetLayerFlags {
         comp_id: Uuid,
@@ -255,6 +267,24 @@ impl ReversibleOp {
                     comp_id,
                     layer_id,
                     effects: prev,
+                })
+            }
+            Self::SetLayerSource {
+                comp_id,
+                layer_id,
+                source,
+            } => {
+                let comp = project
+                    .composition_mut(comp_id)
+                    .ok_or(EditDomainError::CompNotFound(comp_id))?;
+                let layer = comp
+                    .layer_by_id_mut(layer_id)
+                    .ok_or(EditDomainError::LayerNotFound(layer_id))?;
+                let prev = std::mem::replace(&mut layer.source, *source);
+                Ok(Self::SetLayerSource {
+                    comp_id,
+                    layer_id,
+                    source: Box::new(prev),
                 })
             }
             Self::SetLayerFlags {
@@ -472,6 +502,23 @@ fn coalesce_ops(existing: &mut Vec<ReversibleOp>, incoming: Vec<ReversibleOp>) {
                     matches!(
                         op,
                         ReversibleOp::SetLayerEffects {
+                            comp_id: c,
+                            layer_id: l,
+                            ..
+                        } if c == comp_id && l == layer_id
+                    )
+                });
+                if already_captured {
+                    return;
+                }
+            }
+            ReversibleOp::SetLayerSource {
+                comp_id, layer_id, ..
+            } => {
+                let already_captured = existing.iter().any(|op| {
+                    matches!(
+                        op,
+                        ReversibleOp::SetLayerSource {
                             comp_id: c,
                             layer_id: l,
                             ..
@@ -772,6 +819,24 @@ fn apply_command(
                 comp_id,
                 layer_id,
                 effects: prev,
+            }])
+        }
+        EditCommand::UpdateLayerSource {
+            comp_id,
+            layer_id,
+            new_source,
+        } => {
+            let comp = project
+                .composition_mut(comp_id)
+                .ok_or(EditDomainError::CompNotFound(comp_id))?;
+            let layer = comp
+                .layer_by_id_mut(layer_id)
+                .ok_or(EditDomainError::LayerNotFound(layer_id))?;
+            let prev = std::mem::replace(&mut layer.source, *new_source);
+            Ok(vec![ReversibleOp::SetLayerSource {
+                comp_id,
+                layer_id,
+                source: Box::new(prev),
             }])
         }
         EditCommand::SetLayerVisibility {

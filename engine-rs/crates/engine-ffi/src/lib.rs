@@ -288,4 +288,109 @@ mod tests {
         assert!(after_undo.can_redo);
         ui.clear_state_listeners();
     }
+
+    #[test]
+    fn uniffi_s05_editor_commands_text_effects_reorder_and_keyframes() {
+        let ui = AetherEngine::new();
+        let comp_id = ui.get_root_comp_id();
+
+        ui.dispatch_command(UiEditCommand::AddTextLayer {
+            comp_id: comp_id.clone(),
+            text: "AetherFX".to_owned(),
+            track_index: 1,
+            in_point_us: 0,
+            out_point_us: 4_000_000,
+            font_size: 64.0,
+            color: RgbaDto {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
+        })
+        .unwrap();
+        ui.dispatch_command(UiEditCommand::AddAudioClipLayer {
+            comp_id: comp_id.clone(),
+            name: "BGM".to_owned(),
+            track_index: -1,
+            in_point_us: 0,
+            out_point_us: 8_000_000,
+        })
+        .unwrap();
+
+        let tl = ui.get_timeline_snapshot(comp_id.clone()).unwrap();
+        assert_eq!(tl.layers.len(), 2);
+        let text_id = tl.layers[0].layer_id.clone();
+        let audio_id = tl.layers[1].layer_id.clone();
+
+        ui.dispatch_command(UiEditCommand::SetLayerSpeed {
+            comp_id: comp_id.clone(),
+            layer_id: audio_id.clone(),
+            speed: 1.5,
+        })
+        .unwrap();
+        assert!((ui.get_layer_inspector(audio_id, 0).unwrap().speed - 1.5).abs() < 1e-6);
+
+        ui.dispatch_command(UiEditCommand::AddLayerEffect {
+            comp_id: comp_id.clone(),
+            layer_id: text_id.clone(),
+            effect_type_id: "blur.gaussian".to_owned(),
+        })
+        .unwrap();
+        ui.dispatch_command(UiEditCommand::AddLayerEffect {
+            comp_id: comp_id.clone(),
+            layer_id: text_id.clone(),
+            effect_type_id: "light.glow".to_owned(),
+        })
+        .unwrap();
+        ui.dispatch_command(UiEditCommand::ReorderLayerEffect {
+            comp_id: comp_id.clone(),
+            layer_id: text_id.clone(),
+            from_index: 0,
+            to_index: 1,
+        })
+        .unwrap();
+
+        let insp = ui.get_layer_inspector(text_id.clone(), 0).unwrap();
+        assert!(insp.intrinsic_width > 100.0 && insp.intrinsic_height > 100.0);
+        assert_eq!(insp.effects[0].effect_type_id, "light.glow");
+        assert_eq!(insp.effects[1].effect_type_id, "blur.gaussian");
+
+        let blur_fx_id = insp.effects[1].effect_id.clone();
+        ui.dispatch_command(UiEditCommand::SetLayerEffectFloatParam {
+            comp_id: comp_id.clone(),
+            layer_id: text_id.clone(),
+            effect_id: blur_fx_id.clone(),
+            param_name: "radius_px".to_owned(),
+            value: 32.0,
+            keyframe_time_us: Some(1_000_000),
+            easing: UiInterpolation::Linear,
+        })
+        .unwrap();
+
+        let insp2 = ui.get_layer_inspector(text_id.clone(), 1_000_000).unwrap();
+        let radius_param = insp2.effects[1]
+            .params
+            .iter()
+            .find(|p| p.name == "radius_px")
+            .unwrap();
+        assert_eq!(radius_param.keyframes.len(), 1);
+        let kf_id = radius_param.keyframes[0].keyframe_id.clone();
+
+        ui.dispatch_command(UiEditCommand::RemoveLayerEffectKeyframe {
+            comp_id,
+            layer_id: text_id.clone(),
+            effect_id: blur_fx_id,
+            param_name: "radius_px".to_owned(),
+            keyframe_id: kf_id,
+        })
+        .unwrap();
+        let insp3 = ui.get_layer_inspector(text_id, 1_000_000).unwrap();
+        let radius_after = insp3.effects[1]
+            .params
+            .iter()
+            .find(|p| p.name == "radius_px")
+            .unwrap();
+        assert!(radius_after.keyframes.is_empty());
+    }
 }

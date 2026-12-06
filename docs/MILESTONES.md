@@ -57,7 +57,7 @@
 - [x] 10 Clean-Room GLSL 300 es shaders (BCS, Gaussian, Glow, ChromaKey, MotionTile, Vignette, RGBSplit, Shake, Sharpen, Exposure)
 - [x] render-plan culling, Mat4 hierarchy, Typed Resource Handle & ping-pong FBO allocator + cached GL uniform locations
 
-### ⬜ S05 — UnifiedTimeline Compose v1, Viewport Gizmos & QuickInspector (`pending`)
+### 🚧 S05 — UnifiedTimeline Compose v1, Viewport Gizmos & QuickInspector (`in_progress`)
 - [ ] ViewportCanvas + touch drag/pinch/rotate gizmos + snap guides
 - [ ] UnifiedTimeline 60fps: sticky ruler, trim/split, Magnetic Mode toggle
 - [ ] QuickInspector: keyframe diamond, easing presets, 10 FX stack

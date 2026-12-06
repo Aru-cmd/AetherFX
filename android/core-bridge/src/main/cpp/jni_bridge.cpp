@@ -9,6 +9,7 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -92,6 +93,9 @@ struct NativeSession {
     EGLConfig config = nullptr;
 
     std::atomic<float> measured_fps{0.0f};
+    std::atomic<int64_t> atomic_playhead_us{0};
+    std::atomic<int64_t> atomic_loop_duration_us{kDefaultLoopDurationUs};
+    std::atomic<bool> atomic_playing{true};
     std::thread render_thread;
 
     void enqueue(RenderThreadCmd cmd) {
@@ -282,11 +286,13 @@ struct NativeSession {
                         }
                         case RenderCmdKind::SetPlayhead: {
                             playhead_us = cmd.time_us >= 0 ? cmd.time_us : 0;
+                            atomic_playhead_us.store(playhead_us, std::memory_order_relaxed);
                             needs_redraw = true;
                             break;
                         }
                         case RenderCmdKind::SetPlaying: {
                             playing = cmd.playing;
+                            atomic_playing.store(playing, std::memory_order_relaxed);
                             last_frame_tp = std::chrono::steady_clock::now();
                             needs_redraw = true;
                             break;
@@ -320,8 +326,13 @@ struct NativeSession {
                     const auto delta_us = std::chrono::duration_cast<std::chrono::microseconds>(
                         now - last_frame_tp
                     ).count();
+                    const int64_t loop_dur = std::max<int64_t>(
+                        atomic_loop_duration_us.load(std::memory_order_relaxed),
+                        100'000
+                    );
                     if (delta_us > 0 && delta_us < 250'000) {
-                        playhead_us = (playhead_us + delta_us) % kDefaultLoopDurationUs;
+                        playhead_us = (playhead_us + delta_us) % loop_dur;
+                        atomic_playhead_us.store(playhead_us, std::memory_order_relaxed);
                     }
                 }
                 last_frame_tp = now;
@@ -516,6 +527,30 @@ Java_id_ryzaru_effect_bridge_EngineSession_nativeGetFps(JNIEnv*, jobject, jlong 
     auto* session = reinterpret_cast<NativeSession*>(ptr);
     if (!session) return 0.0f;
     return session->measured_fps.load();
+}
+
+JNIEXPORT jlong JNICALL
+Java_id_ryzaru_effect_bridge_EngineSession_nativeGetPlayheadUs(JNIEnv*, jobject, jlong ptr) {
+    auto* session = reinterpret_cast<NativeSession*>(ptr);
+    if (!session) return 0;
+    return static_cast<jlong>(session->atomic_playhead_us.load(std::memory_order_relaxed));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_id_ryzaru_effect_bridge_EngineSession_nativeIsPlaying(JNIEnv*, jobject, jlong ptr) {
+    auto* session = reinterpret_cast<NativeSession*>(ptr);
+    if (!session) return JNI_FALSE;
+    return session->atomic_playing.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_id_ryzaru_effect_bridge_EngineSession_nativeSetLoopDurationUs(
+    JNIEnv*, jobject, jlong ptr, jlong duration_us
+) {
+    auto* session = reinterpret_cast<NativeSession*>(ptr);
+    if (!session) return;
+    const int64_t clamped = duration_us >= 100'000 ? static_cast<int64_t>(duration_us) : 100'000;
+    session->atomic_loop_duration_us.store(clamped, std::memory_order_relaxed);
 }
 
 }  // extern "C"

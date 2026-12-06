@@ -89,6 +89,20 @@ class EngineSession : AutoCloseable {
         return if (nativePtr != 0L) nativeGetFps(nativePtr) else 0f
     }
 
+    fun getPlayheadUs(): Long {
+        return if (nativePtr != 0L) nativeGetPlayheadUs(nativePtr) else 0L
+    }
+
+    fun isPlaying(): Boolean {
+        return if (nativePtr != 0L) nativeIsPlaying(nativePtr) else false
+    }
+
+    fun setLoopDurationUs(durationUs: Long) {
+        if (nativePtr != 0L) {
+            nativeSetLoopDurationUs(nativePtr, durationUs)
+        }
+    }
+
     override fun close() {
         val ptr = nativePtr
         if (ptr != 0L) {
@@ -121,6 +135,9 @@ class EngineSession : AutoCloseable {
     private external fun nativeSeekTo(ptr: Long, timeUs: Long)
     private external fun nativeRequestRedraw(ptr: Long)
     private external fun nativeGetFps(ptr: Long): Float
+    private external fun nativeGetPlayheadUs(ptr: Long): Long
+    private external fun nativeIsPlaying(ptr: Long): Boolean
+    private external fun nativeSetLoopDurationUs(ptr: Long, durationUs: Long)
 
     companion object {
         init {

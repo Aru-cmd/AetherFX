@@ -4,7 +4,9 @@ use aether_animation::{AnimatableProperty, InterpolationType, Keyframe};
 use aether_core_types::TimeUs;
 use aether_effect_registry::{all_effects, instantiate_default_effect};
 use aether_history::{EditCommand, EditDomainError};
-use aether_scene_model::{EffectParamValue, Layer, LayerSource, PositionProp, TransformComponent};
+use aether_scene_model::{
+    EffectParamValue, Layer, LayerSource, PositionProp, TextAlign, TransformComponent,
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -130,6 +132,42 @@ pub enum UiEditCommand {
         out_point_us: i64,
         color: RgbaDto,
     },
+    AddTextLayer {
+        comp_id: String,
+        text: String,
+        track_index: i32,
+        in_point_us: i64,
+        out_point_us: i64,
+        font_size: f32,
+        color: RgbaDto,
+    },
+    AddMediaPlaceholderLayer {
+        comp_id: String,
+        name: String,
+        is_video: bool,
+        track_index: i32,
+        in_point_us: i64,
+        out_point_us: i64,
+    },
+    AddAudioClipLayer {
+        comp_id: String,
+        name: String,
+        track_index: i32,
+        in_point_us: i64,
+        out_point_us: i64,
+    },
+    AddAdjustmentLayer {
+        comp_id: String,
+        name: String,
+        track_index: i32,
+        in_point_us: i64,
+        out_point_us: i64,
+    },
+    SetLayerSpeed {
+        comp_id: String,
+        layer_id: String,
+        speed: f64,
+    },
     DeleteLayer {
         comp_id: String,
         layer_id: String,
@@ -219,6 +257,19 @@ pub enum UiEditCommand {
         keyframe_time_us: Option<i64>,
         easing: UiInterpolation,
     },
+    ReorderLayerEffect {
+        comp_id: String,
+        layer_id: String,
+        from_index: i32,
+        to_index: i32,
+    },
+    RemoveLayerEffectKeyframe {
+        comp_id: String,
+        layer_id: String,
+        effect_id: String,
+        param_name: String,
+        keyframe_id: String,
+    },
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -245,6 +296,7 @@ pub struct EffectParamValueDto {
     pub name: String,
     pub value: f32,
     pub keyframe_count: i32,
+    pub keyframes: Vec<KeyframeSummaryDto>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -301,6 +353,9 @@ pub struct LayerInspectorReadModel {
     pub visible: bool,
     pub blend_mode_index: i32,
     pub position_separated: bool,
+    pub intrinsic_width: f32,
+    pub intrinsic_height: f32,
+    pub speed: f64,
     pub anchor: Vec3Dto,
     pub position: Vec3Dto,
     pub scale: Vec3Dto,
@@ -456,13 +511,27 @@ impl AetherEngine {
     ) -> Result<LayerInspectorReadModel, EditError> {
         let uuid = parse_uuid(&layer_id)?;
         let snap = self.core.snapshot.load();
-        let (_, layer) = snap
+        let (comp, layer) = snap
             .project
             .find_layer(uuid)
             .ok_or(EditDomainError::LayerNotFound(uuid))?;
 
         let local_t = layer.comp_to_local_time(TimeUs(time_us));
         let tr = &layer.transform;
+        let (intrinsic_width, intrinsic_height) = match &layer.source {
+            LayerSource::Solid { width, height, .. } => {
+                ((*width).max(1) as f32, (*height).max(1) as f32)
+            }
+            LayerSource::Text { .. } => (comp.width as f32 * 0.6, comp.height as f32 * 0.15),
+            LayerSource::Audio { .. }
+            | LayerSource::NullObject
+            | LayerSource::Camera25D { .. } => (120.0, 120.0),
+            _ => (comp.width as f32, comp.height as f32),
+        };
+        let speed = match &layer.source {
+            LayerSource::Video { speed, .. } | LayerSource::Audio { speed, .. } => *speed,
+            _ => 1.0,
+        };
 
         let position_keyframes = match &tr.position {
             PositionProp::Combined(prop) => summarize_keyframes(layer, prop.keyframes()),
@@ -483,6 +552,9 @@ impl AetherEngine {
             visible: layer.visible,
             blend_mode_index: i32::from(layer.blend_mode as u8),
             position_separated: tr.position.is_separated(),
+            intrinsic_width,
+            intrinsic_height,
+            speed,
             anchor: Vec3Dto::from_arr(tr.anchor.evaluate(local_t)),
             position: Vec3Dto::from_arr(tr.position.evaluate(local_t)),
             scale: Vec3Dto::from_arr(tr.scale.evaluate(local_t)),
@@ -508,6 +580,7 @@ impl AetherEngine {
                                 name: k.clone(),
                                 value: prop.evaluate(local_t),
                                 keyframe_count: prop.keyframes().len() as i32,
+                                keyframes: summarize_keyframes(layer, prop.keyframes()),
                             }),
                             _ => None,
                         })
@@ -584,6 +657,15 @@ fn collect_layer_keyframe_times_comp(layer: &Layer) -> Vec<i64> {
     for kf in tr.opacity.keyframes() {
         times.push(layer.local_to_comp_time(kf.time_us).0);
     }
+    for fx in &layer.effects {
+        for val in fx.params.values() {
+            if let EffectParamValue::Float(prop) = val {
+                for kf in prop.keyframes() {
+                    times.push(layer.local_to_comp_time(kf.time_us).0);
+                }
+            }
+        }
+    }
     times.sort_unstable();
     times.dedup();
     times
@@ -634,6 +716,176 @@ fn translate_ui_command(
                 comp_id: comp_uuid,
                 layer: Box::new(layer),
                 insert_index: None,
+            })
+        }
+        UiEditCommand::AddTextLayer {
+            comp_id,
+            text,
+            track_index,
+            in_point_us,
+            out_point_us,
+            font_size,
+            color,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let box_w = comp.width as f32 * 0.6;
+            let box_h = comp.height as f32 * 0.15;
+            let mut layer = Layer::new(
+                if text.is_empty() {
+                    "Text".to_owned()
+                } else {
+                    text.clone()
+                },
+                LayerSource::Text {
+                    content: text,
+                    font_id: None,
+                    font_size: font_size.max(8.0),
+                    color: color.into_arr(),
+                    align: TextAlign::Center,
+                    stroke: None,
+                    shadow: None,
+                },
+                track_index,
+                TimeUs(in_point_us),
+                TimeUs(out_point_us),
+            );
+            let mut tr = TransformComponent::at_position([
+                comp.width as f32 * 0.5,
+                comp.height as f32 * 0.5,
+                0.0,
+            ]);
+            tr.anchor.static_value = [box_w * 0.5, box_h * 0.5, 0.0];
+            layer.transform = tr;
+            Ok(EditCommand::AddLayer {
+                comp_id: comp_uuid,
+                layer: Box::new(layer),
+                insert_index: None,
+            })
+        }
+        UiEditCommand::AddMediaPlaceholderLayer {
+            comp_id,
+            name,
+            is_video,
+            track_index,
+            in_point_us,
+            out_point_us,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let asset_id = Uuid::new_v4();
+            let source = if is_video {
+                LayerSource::Video {
+                    asset_id,
+                    source_in_us: TimeUs::ZERO,
+                    speed: 1.0,
+                    reversed: false,
+                }
+            } else {
+                LayerSource::Image { asset_id }
+            };
+            let mut layer = Layer::new(
+                name,
+                source,
+                track_index,
+                TimeUs(in_point_us),
+                TimeUs(out_point_us),
+            );
+            let mut tr = TransformComponent::at_position([
+                comp.width as f32 * 0.5,
+                comp.height as f32 * 0.5,
+                0.0,
+            ]);
+            tr.anchor.static_value = [comp.width as f32 * 0.5, comp.height as f32 * 0.5, 0.0];
+            layer.transform = tr;
+            Ok(EditCommand::AddLayer {
+                comp_id: comp_uuid,
+                layer: Box::new(layer),
+                insert_index: None,
+            })
+        }
+        UiEditCommand::AddAudioClipLayer {
+            comp_id,
+            name,
+            track_index,
+            in_point_us,
+            out_point_us,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let _ = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = Layer::new(
+                name,
+                LayerSource::Audio {
+                    asset_id: Uuid::new_v4(),
+                    source_in_us: TimeUs::ZERO,
+                    speed: 1.0,
+                    muted: false,
+                },
+                track_index.min(-1),
+                TimeUs(in_point_us),
+                TimeUs(out_point_us),
+            );
+            Ok(EditCommand::AddLayer {
+                comp_id: comp_uuid,
+                layer: Box::new(layer),
+                insert_index: None,
+            })
+        }
+        UiEditCommand::AddAdjustmentLayer {
+            comp_id,
+            name,
+            track_index,
+            in_point_us,
+            out_point_us,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let _ = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = Layer::new(
+                name,
+                LayerSource::Adjustment,
+                track_index.max(1),
+                TimeUs(in_point_us),
+                TimeUs(out_point_us),
+            );
+            Ok(EditCommand::AddLayer {
+                comp_id: comp_uuid,
+                layer: Box::new(layer),
+                insert_index: None,
+            })
+        }
+        UiEditCommand::SetLayerSpeed {
+            comp_id,
+            layer_id,
+            speed,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let clamped = speed.clamp(0.1, 8.0);
+            let mut new_source = layer.source.clone();
+            match &mut new_source {
+                LayerSource::Video { speed: s, .. } | LayerSource::Audio { speed: s, .. } => {
+                    *s = clamped;
+                }
+                _ => {}
+            }
+            Ok(EditCommand::UpdateLayerSource {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_source: Box::new(new_source),
             })
         }
         UiEditCommand::DeleteLayer { comp_id, layer_id } => Ok(EditCommand::DeleteLayer {
@@ -1014,6 +1266,81 @@ fn translate_ui_command(
                     ))
                     .into());
                 }
+            }
+            Ok(EditCommand::UpdateEffects {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_effects,
+            })
+        }
+        UiEditCommand::ReorderLayerEffect {
+            comp_id,
+            layer_id,
+            from_index,
+            to_index,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut new_effects = layer.effects.clone();
+            if from_index < 0
+                || to_index < 0
+                || from_index as usize >= new_effects.len()
+                || to_index as usize >= new_effects.len()
+            {
+                return Err(EditDomainError::PropertyError(format!(
+                    "effect index out of bounds: {from_index} -> {to_index}"
+                ))
+                .into());
+            }
+            let item = new_effects.remove(from_index as usize);
+            new_effects.insert(to_index as usize, item);
+            Ok(EditCommand::UpdateEffects {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_effects,
+            })
+        }
+        UiEditCommand::RemoveLayerEffectKeyframe {
+            comp_id,
+            layer_id,
+            effect_id,
+            param_name,
+            keyframe_id,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let fx_uuid = parse_uuid(&effect_id)?;
+            let kf_uuid = parse_uuid(&keyframe_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut new_effects = layer.effects.clone();
+            let fx = new_effects
+                .iter_mut()
+                .find(|e| e.id == fx_uuid)
+                .ok_or_else(|| {
+                    EditDomainError::PropertyError(format!("effect {fx_uuid} not found"))
+                })?;
+            let removed = match fx.params.get_mut(&param_name) {
+                Some(EffectParamValue::Float(prop)) => {
+                    prop.remove_keyframe_by_id(kf_uuid).is_some()
+                }
+                _ => false,
+            };
+            if !removed {
+                return Err(EditDomainError::PropertyError(format!(
+                    "keyframe {kf_uuid} not found on effect param {param_name}"
+                ))
+                .into());
             }
             Ok(EditCommand::UpdateEffects {
                 comp_id: comp_uuid,

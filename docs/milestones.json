@@ -92,7 +92,7 @@
         {
           "id": "S05",
           "title": "UnifiedTimeline Compose v1, Viewport Gizmos & QuickInspector",
-          "status": "pending",
+          "status": "in_progress",
           "tasks": [
             "ViewportCanvas + touch drag/pinch/rotate gizmos + snap guides",
             "UnifiedTimeline 60fps: sticky ruler, trim/split, Magnetic Mode toggle",
