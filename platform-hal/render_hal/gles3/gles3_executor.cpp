@@ -195,7 +195,7 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
 
         switch (cmd.op) {
             case RenderOp_BindFbo: {
-                if (cmd.target_fbo == AETHER_SCREEN_FBO_SLOT) {
+                if (cmd.target_fbo == kScreenFboSlot) {
                     glBindFramebuffer(GL_FRAMEBUFFER, 0);
                     glViewport(0, 0, static_cast<GLsizei>(surface_w), static_cast<GLsizei>(surface_h));
                 } else if (cmd.target_fbo < fbos_.size() && fbos_.at(cmd.target_fbo).valid) {

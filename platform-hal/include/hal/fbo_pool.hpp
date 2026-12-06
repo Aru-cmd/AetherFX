@@ -5,6 +5,8 @@
 
 namespace aether::hal {
 
+inline constexpr uint32_t kScreenFboSlot = 0xFFFFFFFFu;
+
 struct FboSlotMeta {
     uint32_t fbo_id = 0;
     uint32_t tex_id = 0;

@@ -13,7 +13,6 @@ include = ["aether-core-types", "aether-render-plan"]
 
 [export]
 include = [
-    "AETHER_SCREEN_FBO_SLOT",
     "EngineHandle",
     "CapabilityFlags",
     "DeviceTier",
