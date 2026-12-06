@@ -404,8 +404,8 @@ static RGB_SPLIT_PARAMS: [EffectParamSpec; 3] = [
         name: "angle_rad",
         label: "Angle (rad)",
         default_value: 0.0,
-        min_value: -3.1415927,
-        max_value: 3.1415927,
+        min_value: -std::f32::consts::PI,
+        max_value: std::f32::consts::PI,
     },
     EffectParamSpec {
         name: "radial_falloff",
