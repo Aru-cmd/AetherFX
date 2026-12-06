@@ -3,6 +3,21 @@
 
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
+    <!-- ADR-007: Foreground ExportService (API 28-35) & Notifications (API 33+) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- ADR-007: Adaptive Read Media Permissions alongside SAF / Photo Picker -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+
     <application
         android:name=".AetherApp"
         android:allowBackup="true"
@@ -21,5 +36,9 @@
             android:name=".CrashActivity"
             android:exported="false"
             android:process=":crash" />
+        <service
+            android:name="id.ryzaru.effect.export.ExportService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync" />
     </application>
 </manifest>

@@ -18,3 +18,4 @@ rootProject.name = "AetherFX"
 include(":app")
 include(":core-bridge")
 include(":feature-editor")
+include(":feature-export")

@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
 private fun AetherStudioHost() {
     val context = LocalContext.current
     val baseCaps: DeviceCapabilities = remember { DeviceCapabilityProbe.probe(context) }
-    val sessionResult: Result<EngineSession> = remember { runCatching { EngineSession() } }
+    val sessionResult: Result<EngineSession> = remember { runCatching { EngineSession(context) } }
 
     val initError = sessionResult.exceptionOrNull()
     if (initError != null) {

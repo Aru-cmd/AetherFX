@@ -18,6 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install FFmpeg Dev Libraries for MediaHAL Host Tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libavformat-dev \
+            libavcodec-dev \
+            libavutil-dev \
+            libswresample-dev \
+            libswscale-dev
+
       - name: Configure & Build C++20 Platform HAL (ASan + UBSan)
         working-directory: platform-hal
         run: |
@@ -27,6 +38,6 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
           cmake --build build --parallel
 
-      - name: Run HAL Contract & FBO Pool Tests
+      - name: Run HAL Contract, FBO Pool & FFmpeg Export/Probe Tests
         working-directory: platform-hal
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure -V

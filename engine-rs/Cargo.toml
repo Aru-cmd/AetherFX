@@ -4,6 +4,7 @@ members = [
     "crates/core-types",
     "crates/animation",
     "crates/scene-model",
+    "crates/audio-dsp",
     "crates/effect-registry",
     "crates/history",
     "crates/render-plan",
@@ -12,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.0.1-alpha"
+version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 

@@ -19,7 +19,8 @@ This project references or integrates the following open-source projects and lib
 - **parking_lot** (MIT / Apache-2.0) — Synchronization primitives for non-realtime writer path.
 - **uuid** (MIT / Apache-2.0) — Unique identifiers for Scene Graph entities.
 - **lyon** (MIT / Apache-2.0) — Vector Bezier path tessellation (Fase 5).
-- **FFmpeg** (GNU GPL v3.0) — Demuxing, muxing, software codec fallback, proxy generation (Fase 1+).
-- **Google Oboe** (Apache-2.0) — Low-latency Android audio I/O via AAudio (Fase 1+).
+- **FFmpeg 6.1.2** (GNU GPL v3.0) — Demuxing, muxing, audio resampling (`libswresample`), software codec fallback (`libavcodec`, `libswscale`), and proxy generation (Sprint 06+).
+- **x264** (GNU GPL v2+ / GPL v3 compatible) — Software H.264 fallback encoder for WYSIWYG MP4 export when hardware `AMediaCodec` is unavailable (Sprint 06+).
+- **Google Oboe 1.9.0** (Apache-2.0) — Low-latency Android audio I/O & Master Clock via AAudio / OpenSL ES (Sprint 06+).
 - **signalsmith-stretch** (MIT) — Pitch-preserving audio time-stretch for speed ramps (Fase 4).
 - **FreeType & HarfBuzz** (FTL / MIT) — GPU text shaping & glyph rasterization (Fase 2+).

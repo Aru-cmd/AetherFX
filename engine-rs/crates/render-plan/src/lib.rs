@@ -1,14 +1,16 @@
 pub mod command;
 
 pub use command::{
-    pack_resource_handle, unpack_resource_id, unpack_resource_kind, BlendMode, RenderCommand,
-    RenderOp, RenderPlan, RenderPlanSlice, ResourceKind, ShaderCatalogSlice, ShaderSourceEntry,
-    AETHER_SCREEN_FBO_SLOT,
+    pack_resource_handle, unpack_resource_id, unpack_resource_kind, ActiveVideoRequest, BlendMode,
+    RenderCommand, RenderOp, RenderPlan, RenderPlanSlice, ResourceKind, ShaderCatalogSlice,
+    ShaderSourceEntry, AETHER_SCREEN_FBO_SLOT,
 };
 
 use aether_core_types::{CapabilityFlags, TimeUs};
-use aether_effect_registry::{plan_effect_instance, PlannedEffectTopology};
-use aether_scene_model::{Composition, Layer, LayerSource};
+use aether_effect_registry::{
+    plan_effect_instance, PlannedEffectTopology, SHADER_ID_BASE_QUAD, SHADER_ID_VIDEO_TONEMAP,
+};
+use aether_scene_model::{uuid_to_key56, AssetRegistry, Composition, Layer, LayerSource, Project};
 use glam::{Mat4, Vec3};
 
 const COMP_FBO_SLOT: u32 = 0;
@@ -25,6 +27,9 @@ pub fn compute_backing_resolution(
     let cw = comp_w.max(1);
     let ch = comp_h.max(1);
     if is_export {
+        if viewport_w > 0 && viewport_h > 0 {
+            return (viewport_w.max(2), viewport_h.max(2));
+        }
         return (cw, ch);
     }
 
@@ -52,6 +57,48 @@ pub fn compute_backing_resolution(
 /// allocates ping-pong offscreen FBOs (`slots 1..=3`) for single- and multi-pass clean-room
 /// shaders, composites into `CompTargetFbo` (`slot 0`), and blits to final output surface.
 pub fn build_composition_plan(
+    comp: &Composition,
+    time_us: TimeUs,
+    viewport_w: u32,
+    viewport_h: u32,
+    caps: &CapabilityFlags,
+    is_export: bool,
+) -> RenderPlan {
+    let empty_assets = AssetRegistry::default();
+    build_plan_with_assets(
+        &empty_assets,
+        comp,
+        time_us,
+        viewport_w,
+        viewport_h,
+        caps,
+        is_export,
+    )
+}
+
+/// Asset-aware pipeline planner resolving intrinsic Video/Image dimensions and HDR color metadata.
+pub fn build_project_plan(
+    project: &Project,
+    comp: &Composition,
+    time_us: TimeUs,
+    viewport_w: u32,
+    viewport_h: u32,
+    caps: &CapabilityFlags,
+    is_export: bool,
+) -> RenderPlan {
+    build_plan_with_assets(
+        &project.assets,
+        comp,
+        time_us,
+        viewport_w,
+        viewport_h,
+        caps,
+        is_export,
+    )
+}
+
+fn build_plan_with_assets(
+    assets: &AssetRegistry,
     comp: &Composition,
     time_us: TimeUs,
     viewport_w: u32,
@@ -140,10 +187,10 @@ pub fn build_composition_plan(
             continue;
         }
 
-        let (lw, lh, source_handle, base_color) =
-            resolve_layer_visual_source(layer, comp_w, comp_h);
-        let quad_to_layer = Mat4::from_translation(Vec3::new(lw * 0.5, lh * 0.5, 0.0))
-            * Mat4::from_scale(Vec3::new(lw, lh, 1.0));
+        let visual = resolve_layer_visual_source(layer, assets, comp_w, comp_h);
+        let quad_to_layer =
+            Mat4::from_translation(Vec3::new(visual.width * 0.5, visual.height * 0.5, 0.0))
+                * Mat4::from_scale(Vec3::new(visual.width, visual.height, 1.0));
         let world_mat = comp
             .evaluate_world_matrix(layer.id, time_us)
             .unwrap_or(Mat4::IDENTITY);
@@ -152,30 +199,36 @@ pub fn build_composition_plan(
         if planned_effects.is_empty() {
             // Fast path: draw directly onto CompTargetFbo (0 extra FBO binds)
             commands.push(RenderCommand::bind_fbo(COMP_FBO_SLOT));
-            commands.push(RenderCommand::draw_quad(
+            let mut draw_cmd = RenderCommand::draw_quad(
                 COMP_FBO_SLOT,
-                source_handle,
+                visual.source_handle,
                 mvp,
                 [
-                    base_color[0],
-                    base_color[1],
-                    base_color[2],
-                    base_color[3] * opacity,
+                    visual.base_color[0],
+                    visual.base_color[1],
+                    visual.base_color[2],
+                    visual.base_color[3] * opacity,
                 ],
                 layer.blend_mode as u8,
-            ));
+            );
+            draw_cmd.shader_id = visual.shader_id;
+            draw_cmd.params = visual.params;
+            commands.push(draw_cmd);
         } else {
             // Effect stack path: isolate layer into FBO slot 1 -> ping-pong -> composite to slot 0
             required_fbo_slots = required_fbo_slots.max(3);
             commands.push(RenderCommand::bind_fbo(1));
             commands.push(RenderCommand::clear([0.0, 0.0, 0.0, 0.0]));
-            commands.push(RenderCommand::draw_quad(
+            let mut draw_cmd = RenderCommand::draw_quad(
                 1,
-                source_handle,
+                visual.source_handle,
                 mvp,
-                base_color,
+                visual.base_color,
                 BlendMode::Normal as u8,
-            ));
+            );
+            draw_cmd.shader_id = visual.shader_id;
+            draw_cmd.params = visual.params;
+            commands.push(draw_cmd);
 
             let final_slot = emit_effect_chain(
                 &mut commands,
@@ -297,56 +350,154 @@ fn emit_effect_chain(
     cur_slot
 }
 
+struct ResolvedLayerVisual {
+    width: f32,
+    height: f32,
+    source_handle: u64,
+    shader_id: u32,
+    base_color: [f32; 4],
+    params: [f32; 16],
+}
+
 fn resolve_layer_visual_source(
     layer: &Layer,
+    assets: &AssetRegistry,
     comp_w: u32,
     comp_h: u32,
-) -> (f32, f32, u64, [f32; 4]) {
+) -> ResolvedLayerVisual {
+    let default_params = [0.0f32; 16];
     match &layer.source {
         LayerSource::Solid {
             color,
             width,
             height,
-        } => (
-            (*width).max(1) as f32,
-            (*height).max(1) as f32,
-            pack_resource_handle(ResourceKind::Solid, 0),
-            *color,
-        ),
-        LayerSource::Image { asset_id } => (
-            comp_w as f32,
-            comp_h as f32,
-            pack_resource_handle(ResourceKind::AssetTexture, asset_id.as_u128() as u64),
-            [1.0, 1.0, 1.0, 1.0],
-        ),
-        LayerSource::Video { asset_id, .. } => (
-            comp_w as f32,
-            comp_h as f32,
-            pack_resource_handle(ResourceKind::ExternalOes, asset_id.as_u128() as u64),
-            [1.0, 1.0, 1.0, 1.0],
-        ),
-        LayerSource::Text { color, .. } => (
-            comp_w as f32 * 0.6,
-            comp_h as f32 * 0.15,
-            pack_resource_handle(ResourceKind::Solid, 0),
-            *color,
-        ),
-        LayerSource::VectorShape { .. } | LayerSource::Precomp { .. } => (
-            comp_w as f32,
-            comp_h as f32,
-            pack_resource_handle(ResourceKind::Solid, 0),
-            [1.0, 1.0, 1.0, 1.0],
-        ),
+        } => ResolvedLayerVisual {
+            width: (*width).max(1) as f32,
+            height: (*height).max(1) as f32,
+            source_handle: pack_resource_handle(ResourceKind::Solid, 0),
+            shader_id: SHADER_ID_BASE_QUAD,
+            base_color: *color,
+            params: default_params,
+        },
+        LayerSource::Image { asset_id } => {
+            let asset = assets.get(*asset_id);
+            let w = asset.and_then(|a| a.width).unwrap_or(comp_w).max(1) as f32;
+            let h = asset.and_then(|a| a.height).unwrap_or(comp_h).max(1) as f32;
+            ResolvedLayerVisual {
+                width: w,
+                height: h,
+                source_handle: pack_resource_handle(
+                    ResourceKind::AssetTexture,
+                    uuid_to_key56(*asset_id),
+                ),
+                shader_id: SHADER_ID_BASE_QUAD,
+                base_color: [1.0, 1.0, 1.0, 1.0],
+                params: default_params,
+            }
+        }
+        LayerSource::Video { asset_id, .. } => {
+            let asset = assets.get(*asset_id);
+            let w = asset.and_then(|a| a.width).unwrap_or(comp_w).max(1) as f32;
+            let h = asset.and_then(|a| a.height).unwrap_or(comp_h).max(1) as f32;
+            let mut params = [0.0f32; 16];
+            if let Some(meta) = asset {
+                params[0] = f32::from(meta.color_space as u8);
+                params[1] = f32::from(meta.transfer_func as u8);
+            }
+            // Key ExternalOes handle by `layer.id` so split/PiP layers sharing an asset stay independent.
+            ResolvedLayerVisual {
+                width: w,
+                height: h,
+                source_handle: pack_resource_handle(
+                    ResourceKind::ExternalOes,
+                    uuid_to_key56(layer.id),
+                ),
+                shader_id: SHADER_ID_VIDEO_TONEMAP,
+                base_color: [1.0, 1.0, 1.0, 1.0],
+                params,
+            }
+        }
+        LayerSource::Text { color, .. } => ResolvedLayerVisual {
+            width: comp_w as f32 * 0.6,
+            height: comp_h as f32 * 0.15,
+            source_handle: pack_resource_handle(ResourceKind::Solid, 0),
+            shader_id: SHADER_ID_BASE_QUAD,
+            base_color: *color,
+            params: default_params,
+        },
+        LayerSource::VectorShape { .. } | LayerSource::Precomp { .. } => ResolvedLayerVisual {
+            width: comp_w as f32,
+            height: comp_h as f32,
+            source_handle: pack_resource_handle(ResourceKind::Solid, 0),
+            shader_id: SHADER_ID_BASE_QUAD,
+            base_color: [1.0, 1.0, 1.0, 1.0],
+            params: default_params,
+        },
         LayerSource::Audio { .. }
         | LayerSource::NullObject
         | LayerSource::Adjustment
-        | LayerSource::Camera25D { .. } => (
-            1.0,
-            1.0,
-            pack_resource_handle(ResourceKind::Solid, 0),
-            [0.0; 4],
-        ),
+        | LayerSource::Camera25D { .. } => ResolvedLayerVisual {
+            width: 1.0,
+            height: 1.0,
+            source_handle: pack_resource_handle(ResourceKind::Solid, 0),
+            shader_id: SHADER_ID_BASE_QUAD,
+            base_color: [0.0; 4],
+            params: default_params,
+        },
     }
+}
+
+/// Populates caller-provided slice with active visible video frame requests at `time_us`.
+/// Zero heap allocations; returns total active video layer count.
+pub fn collect_active_video_requests(
+    project: &Project,
+    comp: &Composition,
+    time_us: TimeUs,
+    out: &mut [ActiveVideoRequest],
+) -> usize {
+    let mut written = 0usize;
+    for layer in &comp.layers {
+        if !layer.is_active_at(time_us) {
+            continue;
+        }
+        let LayerSource::Video {
+            asset_id,
+            source_in_us,
+            speed,
+            reversed,
+        } = &layer.source
+        else {
+            continue;
+        };
+        let local_us = layer.comp_to_local_time(time_us).0;
+        let scaled = (local_us as f64 * speed.max(0.0)).round() as i64;
+        let asset = project.assets.get(*asset_id);
+        let asset_dur = asset.and_then(|a| a.duration_us).map(|d| d.0);
+
+        let raw_media_us = if *reversed {
+            let clip_span = (layer.duration_us().0 as f64 * speed.max(0.0)).round() as i64;
+            source_in_us.0 + (clip_span - scaled).max(0)
+        } else {
+            source_in_us.0 + scaled
+        };
+        let clamped_media_us = match asset_dur {
+            Some(dur) if dur > 0 => raw_media_us.clamp(0, (dur - 1).max(0)),
+            _ => raw_media_us.max(0),
+        };
+
+        if written < out.len() {
+            out[written] = ActiveVideoRequest {
+                layer_key56: uuid_to_key56(layer.id),
+                asset_key56: uuid_to_key56(*asset_id),
+                media_time_us: clamped_media_us,
+                color_space: asset.map_or(0, |a| a.color_space as u8),
+                transfer_func: asset.map_or(0, |a| a.transfer_func as u8),
+                _pad: [0; 6],
+            };
+        }
+        written += 1;
+    }
+    written
 }
 
 /// Fase 0 smoke-test planner retained for baseline benchmarks & regression checks.

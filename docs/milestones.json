@@ -102,7 +102,7 @@
         {
           "id": "S06",
           "title": "MediaHAL Zero-Copy + HDR Tone-Map, Oboe Audio Master Clock & WYSIWYG ExportService",
-          "status": "pending",
+          "status": "in_progress",
           "tasks": [
             "Prebuilt FFmpeg Android (16KB aligned) demux/mux + AMediaCodec Zero-Copy OES + HDR tone-map",
             "Google Oboe Master Clock + Rust audio-dsp lock-free arc-swap PCM pull",

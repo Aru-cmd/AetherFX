@@ -21,8 +21,9 @@
 *.iml
 .idea/
 
-# Reference repos fetched via scripts/fetch_references.sh
+# Reference repos & cached prebuilt native deps
 /third_party/reference/
+/third_party/prebuilt/
 
 # OS / Editor
 .DS_Store

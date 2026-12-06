@@ -171,6 +171,18 @@ typedef struct ShaderCatalogSlice {
     uintptr_t entries_len;
 } ShaderCatalogSlice;
 
+/**
+ * Per-layer video frame request resolved by C++ MediaHAL prior to `Gles3Executor::execute`.
+ */
+typedef struct ActiveVideoRequest {
+    uint64_t layer_key56;
+    uint64_t asset_key56;
+    int64_t media_time_us;
+    uint8_t color_space;
+    uint8_t transfer_func;
+    uint8_t _pad[6];
+} ActiveVideoRequest;
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -221,6 +233,50 @@ void engine_free_plan(struct RenderPlanSlice plan);
  * Returns the static catalog of clean-room GLSL ES 3.0 shaders embedded in Rust.
  */
 struct ShaderCatalogSlice engine_get_shader_catalog(void);
+
+/**
+ * Queries active visible video layers at `time_us` lock-free into a caller-owned buffer.
+ *
+ * # Safety
+ * `handle` must be valid (or null), and `out_ptr` must be valid for `out_cap` elements when non-null.
+ */
+uintptr_t engine_collect_active_video_requests(const struct EngineHandle *handle,
+                                               int64_t time_us,
+                                               struct ActiveVideoRequest *out_ptr,
+                                               uintptr_t out_cap);
+
+/**
+ * Renders stereo interleaved `f32` PCM (`num_frames * 2` floats) lock-free for Oboe or Export.
+ *
+ * # Safety
+ * `handle` must be valid (or null), and `out_interleaved_lr` must point to `num_frames * 2` floats.
+ */
+void engine_mix_audio_pcm(const struct EngineHandle *handle,
+                          int64_t start_time_us,
+                          uint32_t sample_rate,
+                          uintptr_t num_frames,
+                          float *out_interleaved_lr);
+
+/**
+ * Appends decoded stereo interleaved `i16` PCM samples from background FFmpeg MediaHAL.
+ *
+ * # Safety
+ * `handle` must be valid (or null), and `samples_ptr` must be valid for `samples_len` `i16` elements.
+ */
+void engine_push_decoded_audio_chunk(const struct EngineHandle *handle,
+                                     uint64_t asset_key56,
+                                     uint32_t sample_rate,
+                                     const int16_t *samples_ptr,
+                                     uintptr_t samples_len,
+                                     uint8_t reset_existing);
+
+/**
+ * Releases all decoded PCM audio buffers from `AudioAssetStore`.
+ *
+ * # Safety
+ * `handle` must be valid or null.
+ */
+void engine_clear_decoded_audio(const struct EngineHandle *handle);
 
 #ifdef __cplusplus
 }  // extern "C"

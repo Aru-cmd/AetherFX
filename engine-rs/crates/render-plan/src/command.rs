@@ -212,6 +212,18 @@ pub struct ShaderCatalogSlice {
     pub entries_len: usize,
 }
 
+/// Per-layer video frame request resolved by C++ MediaHAL prior to `Gles3Executor::execute`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ActiveVideoRequest {
+    pub layer_key56: u64,
+    pub asset_key56: u64,
+    pub media_time_us: i64,
+    pub color_space: u8,
+    pub transfer_func: u8,
+    pub _pad: [u8; 6],
+}
+
 impl RenderPlan {
     pub fn into_ffi_slice(self) -> RenderPlanSlice {
         let mut cmds = std::mem::ManuallyDrop::new(self.commands);

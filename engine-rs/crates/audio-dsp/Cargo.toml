@@ -1,0 +1,11 @@
+[package]
+name = "aether-audio-dsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aether-core-types = { path = "../core-types" }
+aether-scene-model = { path = "../scene-model" }
+arc-swap.workspace = true
+uuid.workspace = true

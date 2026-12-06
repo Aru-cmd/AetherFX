@@ -7,12 +7,14 @@ on:
       - "engine-rs/**"
       - "platform-hal/**"
       - "android/**"
+      - "scripts/build_ffmpeg_android.sh"
       - ".github/workflows/android-build.yml"
   pull_request:
     paths:
       - "engine-rs/**"
       - "platform-hal/**"
       - "android/**"
+      - "scripts/build_ffmpeg_android.sh"
       - ".github/workflows/android-build.yml"
   workflow_dispatch:
 
@@ -42,6 +44,23 @@ jobs:
             "ndk;${NDK_VERSION}" \
             "cmake;${CMAKE_VERSION}"
 
+      - name: Cache Prebuilt FFmpeg + x264 + Google Oboe (NDK r27, API 28+)
+        uses: actions/cache@v4
+        with:
+          path: third_party/prebuilt
+          key: prebuilt-ffmpeg-oboe-ndk27-v1-${{ hashFiles('scripts/build_ffmpeg_android.sh') }}
+
+      - name: Build or Restore Prebuilt FFmpeg + x264 + Oboe
+        run: |
+          if [ ! -f third_party/prebuilt/ffmpeg-android/arm64-v8a/lib/libavformat.a ] || \
+             [ ! -f third_party/prebuilt/oboe/CMakeLists.txt ]; then
+            sudo apt-get update
+            sudo apt-get install -y nasm pkg-config
+          fi
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          export ANDROID_NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
+          bash scripts/build_ffmpeg_android.sh
+
       - name: Setup Rust & Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -70,7 +89,6 @@ jobs:
             --platform 28 \
             -o ../android/core-bridge/src/main/jniLibs \
             build --release -p aether-engine-ffi
-          # Verify 16KB page alignment & DT_SONAME on arm64-v8a Rust .so (ADR-007 / Android Bionic)
           readelf -l ../android/core-bridge/src/main/jniLibs/arm64-v8a/libaether_engine_ffi.so | grep -E "LOAD|Align"
           readelf -d ../android/core-bridge/src/main/jniLibs/arm64-v8a/libaether_engine_ffi.so | grep -F "(SONAME)" | grep -F "[libaether_engine_ffi.so]"
           readelf -d ../android/core-bridge/src/main/jniLibs/armeabi-v7a/libaether_engine_ffi.so | grep -F "(SONAME)" | grep -F "[libaether_engine_ffi.so]"
@@ -100,33 +118,38 @@ jobs:
           export ANDROID_NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
           gradle :feature-editor:testDebugUnitTest :app:assembleDebug --stacktrace
 
-      - name: Verify APK ELF DT_NEEDED (no slashes) & ABI filters
+      - name: Verify APK ELF DT_NEEDED, Zero TEXTREL & 16KB Alignment on ALL .so libs (ADR-007)
         working-directory: android
         run: |
           APK_PATH=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
           echo "Inspecting APK: $APK_PATH"
-          for abi in arm64-v8a armeabi-v7a; do
-            unzip -p "$APK_PATH" "lib/${abi}/libaether_jni.so" > "/tmp/libaether_jni_${abi}.so"
-            echo "=== DT_NEEDED (${abi}) ==="
-            readelf -d "/tmp/libaether_jni_${abi}.so" | grep -F "(NEEDED)"
-            if readelf -d "/tmp/libaether_jni_${abi}.so" | grep -F "(NEEDED)" | grep -F "/"; then
-              echo "ERROR: Absolute/relative path found in DT_NEEDED for ${abi}!"
-              exit 1
-            fi
-          done
           if unzip -l "$APK_PATH" | grep -E "lib/x86"; then
             echo "ERROR: Unexpected x86/x86_64 native libs packaged in APK!"
             exit 1
           fi
-          echo "=== Verifying 16KB ELF LOAD alignment on all arm64-v8a .so libs (ADR-007) ==="
-          for lib in libaether_engine_ffi.so libaether_jni.so libjnidispatch.so; do
-            unzip -p "$APK_PATH" "lib/arm64-v8a/${lib}" > "/tmp/${lib}"
-            echo "--- ${lib} ---"
-            readelf -lW "/tmp/${lib}" | grep -E "Type|LOAD"
-            if readelf -lW "/tmp/${lib}" | awk '$1 == "LOAD" {print $NF}' | grep -Ex "0x1000|0x2000"; then
-              echo "ERROR: ${lib} has <16KB ELF alignment on arm64-v8a!"
-              exit 1
-            fi
+          for abi in arm64-v8a armeabi-v7a; do
+            for entry in $(unzip -Z1 "$APK_PATH" "lib/${abi}/*.so"); do
+              lib=$(basename "$entry")
+              out="/tmp/${abi}_${lib}"
+              unzip -p "$APK_PATH" "$entry" > "$out"
+              echo "=== ${abi}/${lib} ==="
+              readelf -d "$out" | grep -F "(NEEDED)" || true
+              if readelf -d "$out" | grep -F "(NEEDED)" | grep -F "/"; then
+                echo "ERROR: Slash found in DT_NEEDED for ${abi}/${lib}!"
+                exit 1
+              fi
+              if readelf -d "$out" | grep -E "TEXTREL"; then
+                echo "ERROR: Forbidden TEXTREL found in ${abi}/${lib}!"
+                exit 1
+              fi
+              if [ "$abi" = "arm64-v8a" ]; then
+                readelf -lW "$out" | grep -E "Type|LOAD"
+                if readelf -lW "$out" | awk '$1 == "LOAD" {print $NF}' | grep -Ex "0x1000|0x2000"; then
+                  echo "ERROR: ${lib} has <16KB ELF alignment on arm64-v8a!"
+                  exit 1
+                fi
+              fi
+            done
           done
 
       - name: Upload Debug APK Artifact

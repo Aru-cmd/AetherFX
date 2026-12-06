@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use aether_audio_dsp::AudioAssetStore;
 use aether_core_types::{CapabilityFlags, Rational};
 use aether_history::HistoryManager;
 use aether_scene_model::Project;
@@ -29,6 +30,7 @@ pub struct EditorController {
 /// Shared engine core owned jointly via `Arc` by UniFFI (`AetherEngine`) and C-ABI (`EngineHandle`).
 pub struct EngineCore {
     pub snapshot: ArcSwap<ProjectSnapshot>,
+    pub audio_store: AudioAssetStore,
     pub editor: Mutex<EditorController>,
     pub listeners: Mutex<Vec<Arc<dyn StateChangeCallback>>>,
 }
@@ -52,6 +54,7 @@ impl EngineCore {
         });
         Self {
             snapshot: ArcSwap::new(initial_snapshot),
+            audio_store: AudioAssetStore::new(),
             editor: Mutex::new(EditorController {
                 project,
                 history: HistoryManager::default(),

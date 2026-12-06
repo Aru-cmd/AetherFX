@@ -5,7 +5,11 @@
 #include <string>
 
 #ifdef AETHER_HAS_GLES3
+#include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
+#ifndef GL_TEXTURE_EXTERNAL_OES
+#define GL_TEXTURE_EXTERNAL_OES 0x8D65
+#endif
 #endif
 
 #ifdef __ANDROID__
@@ -81,13 +85,23 @@ bool link_cached_program(const ShaderSourceEntry& entry, CachedProgram& out) {
         .loc_mvp = glGetUniformLocation(prog, "uMvp"),
         .loc_tex0 = glGetUniformLocation(prog, "uTex0"),
         .loc_tex1 = glGetUniformLocation(prog, "uTex1"),
+        .loc_tex_oes = glGetUniformLocation(prog, "uTexOes"),
         .loc_use_tex = glGetUniformLocation(prog, "uUseTexture"),
+        .loc_use_oes = glGetUniformLocation(prog, "uUseOes"),
+        .loc_st_matrix = glGetUniformLocation(prog, "uStMatrix"),
         .loc_color = glGetUniformLocation(prog, "uColor"),
         .loc_resolution = glGetUniformLocation(prog, "uResolution"),
         .loc_time = glGetUniformLocation(prog, "uTime"),
         .loc_progress = glGetUniformLocation(prog, "uProgress"),
         .loc_params = glGetUniformLocation(prog, "uParams"),
     };
+
+    // Bind distinct texture units at link time so sampler2D (0) and samplerExternalOES (2) never collide.
+    glUseProgram(prog);
+    if (out.loc_tex0 >= 0) glUniform1i(out.loc_tex0, 0);
+    if (out.loc_tex1 >= 0) glUniform1i(out.loc_tex1, 1);
+    if (out.loc_tex_oes >= 0) glUniform1i(out.loc_tex_oes, 2);
+    glUseProgram(0);
     return true;
 }
 
@@ -110,14 +124,24 @@ void apply_blend_mode(uint8_t mode) {
     }
 }
 
-GLuint resolve_texture_handle(uint64_t handle, const FboSlotTable& fbos) {
+GLuint resolve_texture_handle(
+    uint64_t handle,
+    const FboSlotTable& fbos,
+    IExternalResourceProvider* provider
+) {
     const uint8_t kind = static_cast<uint8_t>(handle >> 56);
     const uint64_t id = handle & 0x00FFFFFFFFFFFFFFULL;
     if (kind == ResourceKind_FboSlot && id < fbos.size() &&
         fbos.at(static_cast<uint32_t>(id)).valid) {
         return fbos.at(static_cast<uint32_t>(id)).tex_id;
     }
-    if (kind == ResourceKind_AssetTexture || kind == ResourceKind_TextGlyph) {
+    if (kind == ResourceKind_AssetTexture) {
+        if (provider != nullptr) {
+            return provider->resolve_asset_texture(id);
+        }
+        return static_cast<GLuint>(id);
+    }
+    if (kind == ResourceKind_TextGlyph) {
         return static_cast<GLuint>(id);
     }
     return 0;
@@ -271,7 +295,12 @@ void Gles3Executor::release_fbos() {
     fbos_.clear();
 }
 
-void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uint32_t surface_h) {
+void Gles3Executor::execute(
+    const RenderPlanSlice& plan,
+    uint32_t surface_w,
+    uint32_t surface_h,
+    IExternalResourceProvider* provider
+) {
     if (!initialized_ || !plan.commands_ptr || plan.commands_len == 0) return;
 
     const bool fp16 = plan.use_fp16_fbo != 0;
@@ -291,6 +320,7 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
     for (size_t i = 0; i < plan.commands_len; ++i) {
         const auto& cmd = plan.commands_ptr[i];
         const uint8_t src_kind = static_cast<uint8_t>(cmd.source_handle >> 56);
+        const uint64_t src_id = cmd.source_handle & 0x00FFFFFFFFFFFFFFULL;
 
         switch (cmd.op) {
             case RenderOp_BindFbo: {
@@ -324,15 +354,74 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
                 if (prog.loc_color >= 0) {
                     glUniform4fv(prog.loc_color, 1, cmd.color);
                 }
+                if (prog.loc_params >= 0) {
+                    glUniform4fv(prog.loc_params, 4, cmd.params);
+                }
+
+                if (src_kind == ResourceKind_ExternalOes) {
+                    ResolvedVideoResource vid{};
+                    if (provider != nullptr) {
+                        vid = provider->resolve_video_layer(src_id);
+                    }
+                    if (!vid.valid || vid.tex_id == 0) {
+                        break;
+                    }
+                    if (prog.loc_use_oes >= 0) {
+                        glUniform1i(prog.loc_use_oes, vid.is_oes ? 1 : 0);
+                    }
+                    if (prog.loc_st_matrix >= 0) {
+                        glUniformMatrix4fv(prog.loc_st_matrix, 1, GL_FALSE, vid.st_matrix);
+                    }
+                    if (vid.is_oes) {
+                        glActiveTexture(GL_TEXTURE0);
+                        glBindTexture(GL_TEXTURE_2D, 0);
+                        if (prog.loc_tex0 >= 0) glUniform1i(prog.loc_tex0, 0);
+
+                        glActiveTexture(GL_TEXTURE2);
+                        glBindTexture(GL_TEXTURE_EXTERNAL_OES, vid.tex_id);
+                        if (prog.loc_tex_oes >= 0) glUniform1i(prog.loc_tex_oes, 2);
+                    } else {
+                        glActiveTexture(GL_TEXTURE0);
+                        glBindTexture(GL_TEXTURE_2D, vid.tex_id);
+                        if (prog.loc_tex0 >= 0) glUniform1i(prog.loc_tex0, 0);
+                        if (prog.loc_tex_oes >= 0) glUniform1i(prog.loc_tex_oes, 2);
+                    }
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                    if (vid.is_oes) {
+                        glActiveTexture(GL_TEXTURE2);
+                        glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+                        glActiveTexture(GL_TEXTURE0);
+                    }
+                    break;
+                }
+
+                static constexpr float kIdentity4[16] = {
+                    1.0f, 0.0f, 0.0f, 0.0f,
+                    0.0f, 1.0f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 1.0f, 0.0f,
+                    0.0f, 0.0f, 0.0f, 1.0f,
+                };
+                if (prog.loc_use_oes >= 0) {
+                    glUniform1i(prog.loc_use_oes, 0);
+                }
+                if (prog.loc_st_matrix >= 0) {
+                    glUniformMatrix4fv(prog.loc_st_matrix, 1, GL_FALSE, kIdentity4);
+                }
+
                 const bool use_tex = (src_kind != ResourceKind_Solid);
                 if (prog.loc_use_tex >= 0) {
                     glUniform1i(prog.loc_use_tex, use_tex ? 1 : 0);
                 }
-                if (use_tex && prog.loc_tex0 >= 0) {
-                    const GLuint gl_tex = resolve_texture_handle(cmd.source_handle, fbos_);
-                    glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D, gl_tex);
-                    glUniform1i(prog.loc_tex0, 0);
+                if (use_tex) {
+                    const GLuint gl_tex = resolve_texture_handle(cmd.source_handle, fbos_, provider);
+                    if (gl_tex == 0) {
+                        break;
+                    }
+                    if (prog.loc_tex0 >= 0) {
+                        glActiveTexture(GL_TEXTURE0);
+                        glBindTexture(GL_TEXTURE_2D, gl_tex);
+                        glUniform1i(prog.loc_tex0, 0);
+                    }
                 }
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                 break;
@@ -349,13 +438,13 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
                 glUseProgram(prog.program);
 
                 if (prog.loc_tex0 >= 0) {
-                    const GLuint tex0 = resolve_texture_handle(cmd.source_handle, fbos_);
+                    const GLuint tex0 = resolve_texture_handle(cmd.source_handle, fbos_, provider);
                     glActiveTexture(GL_TEXTURE0);
                     glBindTexture(GL_TEXTURE_2D, tex0);
                     glUniform1i(prog.loc_tex0, 0);
                 }
                 if (prog.loc_tex1 >= 0) {
-                    const GLuint tex1 = resolve_texture_handle(cmd.aux_handle, fbos_);
+                    const GLuint tex1 = resolve_texture_handle(cmd.aux_handle, fbos_, provider);
                     glActiveTexture(GL_TEXTURE1);
                     glBindTexture(GL_TEXTURE_2D, tex1);
                     glUniform1i(prog.loc_tex1, 1);
@@ -389,7 +478,7 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
                 glClearColor(0.04f, 0.05f, 0.07f, 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT);
 
-                const GLuint gl_tex = resolve_texture_handle(cmd.source_handle, fbos_);
+                const GLuint gl_tex = resolve_texture_handle(cmd.source_handle, fbos_, provider);
                 if (gl_tex != 0) {
                     // Aspect-fit letterbox viewport so composition is never stretched on any phone ratio
                     const float surf_aspect =
@@ -450,6 +539,7 @@ void Gles3Executor::execute(const RenderPlanSlice& plan, uint32_t surface_w, uin
 #else
     (void)surface_w;
     (void)surface_h;
+    (void)provider;
 #endif
 }
 

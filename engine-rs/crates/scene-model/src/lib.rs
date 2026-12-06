@@ -4,7 +4,10 @@ pub mod layer;
 pub mod project;
 pub mod transform;
 
-pub use asset::{AssetKind, AssetRegistry, CompMarker, MediaAsset, TemplateSlot};
+pub use asset::{
+    uuid_to_key56, AssetKind, AssetRegistry, CompMarker, MediaAsset, TemplateSlot, VideoColorSpace,
+    VideoTransferFunc,
+};
 pub use composition::{Composition, LayerTimingChange};
 pub use layer::{
     EffectInstance, EffectParamValue, Layer, LayerBlendMode, LayerSource, MaskMode, MaskPath,
@@ -227,6 +230,10 @@ mod tests {
             duration_us: Some(TimeUs::from_millis(6_000)),
             width: Some(1920),
             height: Some(1080),
+            color_space: VideoColorSpace::Bt2020,
+            transfer_func: VideoTransferFunc::Pq,
+            has_audio: true,
+            rotation_deg: 0,
         });
 
         let comp = project.composition_mut(root_id).unwrap();

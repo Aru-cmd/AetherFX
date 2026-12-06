@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use aether_core_types::TimeUs;
 use aether_scene_model::{
-    EffectInstance, Layer, LayerBlendMode, LayerSource, LayerTimingChange, Project,
+    EffectInstance, Layer, LayerBlendMode, LayerSource, LayerTimingChange, MediaAsset, Project,
     TransformComponent,
 };
 use thiserror::Error;
@@ -37,6 +37,15 @@ pub enum EditCommand {
     SetCompMagnetic {
         comp_id: Uuid,
         magnetic: bool,
+    },
+    UpsertAsset {
+        asset: MediaAsset,
+    },
+    AddAssetLayer {
+        comp_id: Uuid,
+        asset: MediaAsset,
+        layer: Box<Layer>,
+        insert_index: Option<usize>,
     },
     AddLayer {
         comp_id: Uuid,
@@ -101,6 +110,8 @@ impl EditCommand {
     pub fn default_label(&self) -> &'static str {
         match self {
             Self::SetCompMagnetic { .. } => "Toggle Magnetic Track",
+            Self::UpsertAsset { .. } => "Register Asset",
+            Self::AddAssetLayer { .. } => "Import Media Layer",
             Self::AddLayer { .. } => "Add Layer",
             Self::DeleteLayer { .. } => "Delete Layer",
             Self::MoveLayer { .. } => "Move Layer",
@@ -122,6 +133,10 @@ pub enum ReversibleOp {
     SetCompMagnetic {
         comp_id: Uuid,
         magnetic: bool,
+    },
+    SetAsset {
+        asset_id: Uuid,
+        prev: Option<MediaAsset>,
     },
     InsertLayer {
         comp_id: Uuid,
@@ -176,6 +191,16 @@ impl ReversibleOp {
                 Ok(Self::SetCompMagnetic {
                     comp_id,
                     magnetic: prev,
+                })
+            }
+            Self::SetAsset { asset_id, prev } => {
+                let old = match prev {
+                    Some(asset) => project.assets.insert(asset),
+                    None => project.assets.remove(asset_id),
+                };
+                Ok(Self::SetAsset {
+                    asset_id,
+                    prev: old,
                 })
             }
             Self::InsertLayer {
@@ -578,6 +603,52 @@ fn apply_command(
                 magnetic: prev,
             }];
             if magnetic {
+                let changes = comp.apply_magnetic_ripple();
+                push_ripple_inverse_ops(&mut ops, comp_id, changes);
+            }
+            Ok(ops)
+        }
+        EditCommand::UpsertAsset { asset } => {
+            let asset_id = asset.id;
+            let prev = project.assets.insert(asset);
+            Ok(vec![ReversibleOp::SetAsset { asset_id, prev }])
+        }
+        EditCommand::AddAssetLayer {
+            comp_id,
+            asset,
+            layer,
+            insert_index,
+        } => {
+            if layer.in_point_us.0 < 0 || layer.out_point_us <= layer.in_point_us {
+                return Err(EditDomainError::InvalidTrimRange {
+                    in_us: layer.in_point_us.0,
+                    out_us: layer.out_point_us.0,
+                });
+            }
+            if project.composition(comp_id).is_none() {
+                return Err(EditDomainError::CompNotFound(comp_id));
+            }
+            let asset_id = asset.id;
+            let prev_asset = project.assets.insert(asset);
+
+            let comp = project
+                .composition_mut(comp_id)
+                .ok_or(EditDomainError::CompNotFound(comp_id))?;
+            let layer_id = layer.id;
+            let touches_spine = layer.track_index == 0;
+            let idx = insert_index
+                .unwrap_or(comp.layers.len())
+                .min(comp.layers.len());
+            comp.layers.insert(idx, *layer);
+
+            let mut ops = vec![
+                ReversibleOp::SetAsset {
+                    asset_id,
+                    prev: prev_asset,
+                },
+                ReversibleOp::RemoveLayer { comp_id, layer_id },
+            ];
+            if touches_spine && comp.magnetic_primary_track {
                 let changes = comp.apply_magnetic_ripple();
                 push_ripple_inverse_ops(&mut ops, comp_id, changes);
             }
@@ -1263,5 +1334,63 @@ mod tests {
             .unwrap()
             .effects
             .is_empty());
+    }
+
+    #[test]
+    fn add_asset_layer_undo_redo_roundtrips_registry_and_layers() {
+        use aether_scene_model::{AssetKind, VideoColorSpace, VideoTransferFunc};
+
+        let mut proj = Project::new_default("Assets", 1080, 1920, Rational::FPS_30);
+        let comp_id = proj.root_comp_id;
+        let mut hist = HistoryManager::default();
+
+        let asset_id = Uuid::new_v4();
+        let asset = MediaAsset {
+            id: asset_id,
+            uri: "content://media/video/42".to_owned(),
+            display_name: "hero.mp4".to_owned(),
+            kind: AssetKind::Video,
+            duration_us: Some(TimeUs::from_millis(5_000)),
+            width: Some(1920),
+            height: Some(1080),
+            color_space: VideoColorSpace::Bt709,
+            transfer_func: VideoTransferFunc::Sdr,
+            has_audio: true,
+            rotation_deg: 0,
+        };
+        let layer = Layer::new(
+            "hero.mp4",
+            LayerSource::Video {
+                asset_id,
+                source_in_us: TimeUs::ZERO,
+                speed: 1.0,
+                reversed: false,
+            },
+            0,
+            TimeUs::ZERO,
+            TimeUs::from_millis(5_000),
+        );
+        let layer_id = layer.id;
+
+        hist.execute(
+            &mut proj,
+            EditCommand::AddAssetLayer {
+                comp_id,
+                asset,
+                layer: Box::new(layer),
+                insert_index: None,
+            },
+        )
+        .unwrap();
+        assert!(proj.assets.get(asset_id).is_some());
+        assert!(proj.composition(comp_id).unwrap().layer_by_id(layer_id).is_some());
+
+        hist.undo(&mut proj).unwrap();
+        assert!(proj.assets.get(asset_id).is_none());
+        assert!(proj.composition(comp_id).unwrap().layer_by_id(layer_id).is_none());
+
+        hist.redo(&mut proj).unwrap();
+        assert!(proj.assets.get(asset_id).is_some());
+        assert!(proj.composition(comp_id).unwrap().layer_by_id(layer_id).is_some());
     }
 }

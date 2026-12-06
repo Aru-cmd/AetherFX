@@ -62,7 +62,7 @@
 - [x] UnifiedTimeline 60fps: sticky ruler, trim/split, Magnetic Mode toggle
 - [x] QuickInspector: keyframe diamond, easing presets, 10 FX stack
 
-### ⬜ S06 — MediaHAL Zero-Copy + HDR Tone-Map, Oboe Audio Master Clock & WYSIWYG ExportService (`pending`)
+### 🚧 S06 — MediaHAL Zero-Copy + HDR Tone-Map, Oboe Audio Master Clock & WYSIWYG ExportService (`in_progress`)
 - [ ] Prebuilt FFmpeg Android (16KB aligned) demux/mux + AMediaCodec Zero-Copy OES + HDR tone-map
 - [ ] Google Oboe Master Clock + Rust audio-dsp lock-free arc-swap PCM pull
 - [ ] Foreground ExportService (mediaProcessing FGS API 35): Surface-to-AMediaCodec H.264/HEVC + libx264 fallback

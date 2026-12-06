@@ -19,6 +19,7 @@ pub const SHADER_ID_RGB_SPLIT: u32 = 8;
 pub const SHADER_ID_SHAKE: u32 = 9;
 pub const SHADER_ID_SHARPEN: u32 = 10;
 pub const SHADER_ID_EXPOSURE: u32 = 11;
+pub const SHADER_ID_VIDEO_TONEMAP: u32 = 12;
 
 const COMMON_QUAD_VERT: &str = include_str!("../../../shaders/common_quad.vert");
 const BASE_QUAD_FRAG: &str = include_str!("../../../shaders/base_quad.frag");
@@ -35,6 +36,7 @@ const DISTORT_RGB_SPLIT_FRAG: &str = include_str!("../../../shaders/distort_rgb_
 const DISTORT_SHAKE_FRAG: &str = include_str!("../../../shaders/distort_shake.frag");
 const BLUR_SHARPEN_FRAG: &str = include_str!("../../../shaders/blur_sharpen.frag");
 const COLOR_EXPOSURE_FRAG: &str = include_str!("../../../shaders/color_exposure.frag");
+const VIDEO_TONEMAP_FRAG: &str = include_str!("../../../shaders/video_tonemap.frag");
 
 #[derive(Debug, Clone, Copy)]
 pub struct ShaderProgramSource {
@@ -43,7 +45,7 @@ pub struct ShaderProgramSource {
     pub frag_src: &'static str,
 }
 
-static SHADER_PROGRAMS: [ShaderProgramSource; 12] = [
+static SHADER_PROGRAMS: [ShaderProgramSource; 13] = [
     ShaderProgramSource {
         shader_id: SHADER_ID_BASE_QUAD,
         vert_src: COMMON_QUAD_VERT,
@@ -103,6 +105,11 @@ static SHADER_PROGRAMS: [ShaderProgramSource; 12] = [
         shader_id: SHADER_ID_EXPOSURE,
         vert_src: FULLSCREEN_FX_VERT,
         frag_src: COLOR_EXPOSURE_FRAG,
+    },
+    ShaderProgramSource {
+        shader_id: SHADER_ID_VIDEO_TONEMAP,
+        vert_src: COMMON_QUAD_VERT,
+        frag_src: VIDEO_TONEMAP_FRAG,
     },
 ];
 
@@ -832,9 +839,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_12_clean_room_shaders_start_with_gles3_version_directive() {
+    fn all_13_clean_room_shaders_start_with_gles3_version_directive() {
         let progs = all_shader_programs();
-        assert_eq!(progs.len(), 12);
+        assert_eq!(progs.len(), 13);
         for (idx, p) in progs.iter().enumerate() {
             assert_eq!(p.shader_id, idx as u32);
             assert!(

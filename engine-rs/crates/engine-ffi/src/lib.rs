@@ -3,10 +3,11 @@ pub mod ui_bridge;
 
 use std::sync::{Arc, OnceLock};
 
+use aether_audio_dsp::mix_composition_audio_lock_free;
 use aether_core_types::{CapabilityFlags, TimeUs};
 use aether_render_plan::{
-    build_composition_plan, build_smoke_test_plan, RenderCommand, RenderPlanSlice,
-    ShaderCatalogSlice, ShaderSourceEntry,
+    build_project_plan, build_smoke_test_plan, collect_active_video_requests, ActiveVideoRequest,
+    RenderCommand, RenderPlanSlice, ShaderCatalogSlice, ShaderSourceEntry,
 };
 
 use crate::core::EngineCore;
@@ -90,7 +91,8 @@ pub unsafe extern "C" fn engine_plan_frame(
     let engine = &*handle;
     let snap = engine.core.snapshot.load();
     let plan = match snap.project.root_composition() {
-        Some(comp) => build_composition_plan(
+        Some(comp) => build_project_plan(
+            &snap.project,
             comp,
             TimeUs(time_us),
             viewport_w,
@@ -146,13 +148,114 @@ pub extern "C" fn engine_get_shader_catalog() -> ShaderCatalogSlice {
     }
 }
 
+/// Queries active visible video layers at `time_us` lock-free into a caller-owned buffer.
+///
+/// # Safety
+/// `handle` must be valid (or null), and `out_ptr` must be valid for `out_cap` elements when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn engine_collect_active_video_requests(
+    handle: *const EngineHandle,
+    time_us: i64,
+    out_ptr: *mut ActiveVideoRequest,
+    out_cap: usize,
+) -> usize {
+    if handle.is_null() {
+        return 0;
+    }
+    let engine = &*handle;
+    let snap = engine.core.snapshot.load();
+    let Some(comp) = snap.project.root_composition() else {
+        return 0;
+    };
+    let slice = if out_ptr.is_null() || out_cap == 0 {
+        &mut []
+    } else {
+        std::slice::from_raw_parts_mut(out_ptr, out_cap)
+    };
+    collect_active_video_requests(&snap.project, comp, TimeUs(time_us), slice)
+}
+
+/// Renders stereo interleaved `f32` PCM (`num_frames * 2` floats) lock-free for Oboe or Export.
+///
+/// # Safety
+/// `handle` must be valid (or null), and `out_interleaved_lr` must point to `num_frames * 2` floats.
+#[no_mangle]
+pub unsafe extern "C" fn engine_mix_audio_pcm(
+    handle: *const EngineHandle,
+    start_time_us: i64,
+    sample_rate: u32,
+    num_frames: usize,
+    out_interleaved_lr: *mut f32,
+) {
+    if out_interleaved_lr.is_null() || num_frames == 0 {
+        return;
+    }
+    let out = std::slice::from_raw_parts_mut(out_interleaved_lr, num_frames * 2);
+    if handle.is_null() {
+        out.fill(0.0);
+        return;
+    }
+    let engine = &*handle;
+    let snap = engine.core.snapshot.load();
+    let Some(comp) = snap.project.root_composition() else {
+        out.fill(0.0);
+        return;
+    };
+    let audio_map = engine.core.audio_store.load_map();
+    mix_composition_audio_lock_free(comp, &audio_map, start_time_us, sample_rate, out);
+}
+
+/// Appends decoded stereo interleaved `i16` PCM samples from background FFmpeg MediaHAL.
+///
+/// # Safety
+/// `handle` must be valid (or null), and `samples_ptr` must be valid for `samples_len` `i16` elements.
+#[no_mangle]
+pub unsafe extern "C" fn engine_push_decoded_audio_chunk(
+    handle: *const EngineHandle,
+    asset_key56: u64,
+    sample_rate: u32,
+    samples_ptr: *const i16,
+    samples_len: usize,
+    reset_existing: u8,
+) {
+    if handle.is_null() {
+        return;
+    }
+    let engine = &*handle;
+    let samples = if samples_ptr.is_null() || samples_len == 0 {
+        &[]
+    } else {
+        std::slice::from_raw_parts(samples_ptr, samples_len)
+    };
+    engine.core.audio_store.append_interleaved_i16_chunk(
+        asset_key56,
+        sample_rate,
+        samples,
+        reset_existing != 0,
+    );
+}
+
+/// Releases all decoded PCM audio buffers from `AudioAssetStore`.
+///
+/// # Safety
+/// `handle` must be valid or null.
+#[no_mangle]
+pub unsafe extern "C" fn engine_clear_decoded_audio(handle: *const EngineHandle) {
+    if handle.is_null() {
+        return;
+    }
+    let engine = &*handle;
+    engine.core.audio_store.clear_all();
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use super::*;
     use crate::ui_bridge::{
-        AetherEngine, RgbaDto, StateChangeCallback, UiEditCommand, UiInterpolation, Vec3Dto,
+        AetherEngine, MediaImportSpec, RgbaDto, StateChangeCallback, UiEditCommand,
+        UiInterpolation, Vec3Dto,
     };
 
     struct ReentrantListener {
@@ -173,7 +276,7 @@ mod tests {
     #[test]
     fn ffi_lifecycle_roundtrip_has_no_ub() {
         let catalog = engine_get_shader_catalog();
-        assert_eq!(catalog.entries_len, 12);
+        assert_eq!(catalog.entries_len, 13);
         assert!(!catalog.entries_ptr.is_null());
 
         unsafe {
@@ -392,5 +495,67 @@ mod tests {
             .find(|p| p.name == "radius_px")
             .unwrap();
         assert!(radius_after.keyframes.is_empty());
+    }
+
+    #[test]
+    fn s06_media_import_video_requests_and_lock_free_audio_mix_roundtrip() {
+        let ui = AetherEngine::new();
+        let comp_id = ui.get_root_comp_id();
+        let raw_handle = ui.create_render_handle() as usize as *mut EngineHandle;
+
+        let imported = ui
+            .import_media_layer(MediaImportSpec {
+                comp_id: comp_id.clone(),
+                uri: "content://media/video/99".to_owned(),
+                display_name: "hdr_clip.mp4".to_owned(),
+                kind: "video".to_owned(),
+                track_index: 0,
+                in_point_us: 0,
+                duration_us: 5_000_000,
+                width: 1920,
+                height: 1080,
+                color_space: 2,   // BT.2020
+                transfer_func: 1, // PQ HDR10
+                has_audio: true,
+                rotation_deg: 0,
+            })
+            .unwrap();
+
+        assert_eq!(ui.list_project_assets().len(), 1);
+        let insp = ui.get_layer_inspector(imported.layer_id, 0).unwrap();
+        assert!((insp.intrinsic_width - 1920.0).abs() < 1e-3);
+        assert!((insp.intrinsic_height - 1080.0).abs() < 1e-3);
+
+        unsafe {
+            let mut reqs = [ActiveVideoRequest::default(); 4];
+            let count = engine_collect_active_video_requests(
+                raw_handle,
+                1_000_000,
+                reqs.as_mut_ptr(),
+                reqs.len(),
+            );
+            assert_eq!(count, 1);
+            assert_eq!(reqs[0].asset_key56, imported.asset_key56 as u64);
+            assert_eq!(reqs[0].media_time_us, 1_000_000);
+            assert_eq!(reqs[0].color_space, 2);
+            assert_eq!(reqs[0].transfer_func, 1);
+
+            let pcm = vec![16384i16; 48_000 * 2];
+            engine_push_decoded_audio_chunk(
+                raw_handle,
+                imported.asset_key56 as u64,
+                48_000,
+                pcm.as_ptr(),
+                pcm.len(),
+                1,
+            );
+
+            let mut mixed = [0.0f32; 128 * 2];
+            engine_mix_audio_pcm(raw_handle, 200_000, 48_000, 128, mixed.as_mut_ptr());
+            assert!((mixed[0] - 0.5).abs() < 0.02);
+
+            engine_clear_decoded_audio(raw_handle);
+            engine_destroy(raw_handle);
+        }
     }
 }

@@ -75,6 +75,9 @@ fun QuickInspector(
     activeEasing: QuickEasingPreset,
     onSelectEasing: (QuickEasingPreset) -> Unit,
     onClearSelection: () -> Unit,
+    onPickVideo: () -> Unit,
+    onPickImage: () -> Unit,
+    onPickAudio: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var activeTab by remember { mutableStateOf(InspectorTab.TRANSFORM) }
@@ -128,37 +131,17 @@ fun QuickInspector(
 
                     OutlinedButton(
                         contentPadding = pad,
-                        onClick = {
-                            runCatching {
-                                session.uiEngine.dispatchCommand(
-                                    UiEditCommand.AddMediaPlaceholderLayer(
-                                        compId = timeline.compId,
-                                        name = "Media $idx",
-                                        isVideo = true,
-                                        trackIndex = 0,
-                                        inPointUs = inUs,
-                                        outPointUs = outUs,
-                                    )
-                                )
-                            }
-                        },
-                    ) { Text("+ Media", fontSize = 12.sp) }
+                        onClick = onPickVideo,
+                    ) { Text("+ Video", fontSize = 12.sp) }
 
                     OutlinedButton(
                         contentPadding = pad,
-                        onClick = {
-                            runCatching {
-                                session.uiEngine.dispatchCommand(
-                                    UiEditCommand.AddAudioClipLayer(
-                                        compId = timeline.compId,
-                                        name = "Audio $idx",
-                                        trackIndex = -1,
-                                        inPointUs = inUs,
-                                        outPointUs = outUs + 2_000_000L,
-                                    )
-                                )
-                            }
-                        },
+                        onClick = onPickImage,
+                    ) { Text("+ Image", fontSize = 12.sp) }
+
+                    OutlinedButton(
+                        contentPadding = pad,
+                        onClick = onPickAudio,
                     ) { Text("+ Audio", fontSize = 12.sp) }
 
                     OutlinedButton(

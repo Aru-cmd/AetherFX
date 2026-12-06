@@ -150,11 +150,11 @@ int main() {
     // 1. Compile & link 100% of Rust Single-Source GLSL ES 3.0 shaders (ADR-004)
     const ShaderCatalogSlice catalog = engine_get_shader_catalog();
     assert(catalog.entries_ptr != nullptr);
-    assert(catalog.entries_len == 12);
+    assert(catalog.entries_len == 13);
 
     aether::hal::Gles3Executor executor;
     assert(executor.initialize(catalog));
-    assert(executor.loaded_shader_count() == 12);
+    assert(executor.loaded_shader_count() == 13);
     assert(glGetError() == GL_NO_ERROR);
 
     const uint64_t solid_none = pack_handle(ResourceKind_Solid, 0);
@@ -294,6 +294,69 @@ int main() {
         assert(px[0] >= 190 && px[1] >= 190 && px[2] >= 190 && px[3] >= 250);
     }
 
+    // 5. Pixel Sanity: Clean-Room HDR10 PQ + BT.2020 -> SDR ACES Filmic Tone-Mapping (shader_id=12)
+    {
+        GLuint hdr_tex = 0;
+        glGenTextures(1, &hdr_tex);
+        glBindTexture(GL_TEXTURE_2D, hdr_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        // Synthetic ~1000-nit PQ signal (R=0.75, G=0.70, B=0.65 -> ~191, 178, 166, 255)
+        uint8_t texels[4 * 4 * 4];
+        for (int p = 0; p < 16; ++p) {
+            texels[p * 4 + 0] = 191;
+            texels[p * 4 + 1] = 178;
+            texels[p * 4 + 2] = 166;
+            texels[p * 4 + 3] = 255;
+        }
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+
+        RenderCommand draw_hdr{};
+        draw_hdr.op = RenderOp_DrawTexturedQuad;
+        draw_hdr.target_fbo = 1;
+        draw_hdr.source_handle = pack_handle(ResourceKind_AssetTexture, hdr_tex);
+        draw_hdr.shader_id = 12;
+        draw_hdr.blend_mode = BlendMode_Normal;
+        draw_hdr.transform[0] = 2.0f;
+        draw_hdr.transform[5] = 2.0f;
+        draw_hdr.transform[10] = 1.0f;
+        draw_hdr.transform[15] = 1.0f;
+        draw_hdr.color[0] = 1.0f;
+        draw_hdr.color[1] = 1.0f;
+        draw_hdr.color[2] = 1.0f;
+        draw_hdr.color[3] = 1.0f;
+        draw_hdr.params[0] = 2.0f;  // BT.2020
+        draw_hdr.params[1] = 1.0f;  // SMPTE ST 2084 PQ HDR10
+
+        std::vector<RenderCommand> cmds;
+        cmds.push_back(make_bind_fbo(1));
+        cmds.push_back(make_clear(0.0f, 0.0f, 0.0f, 0.0f));
+        cmds.push_back(draw_hdr);
+
+        RenderPlanSlice plan{
+            .commands_ptr = cmds.data(),
+            .commands_len = cmds.size(),
+            .commands_cap = cmds.size(),
+            .render_width = 64,
+            .render_height = 64,
+            .required_fbo_slots = 2,
+            .use_fp16_fbo = 0,
+        };
+        executor.execute(plan, 0, 0);
+        assert(glGetError() == GL_NO_ERROR);
+
+        uint8_t px[4] = {};
+        read_fbo_center_rgba(executor, 1, px);
+        std::printf("[Mesa GLES3] HDR10 PQ BT.2020 Tone-Mapped SDR RGBA = (%u, %u, %u, %u)\n", px[0], px[1], px[2], px[3]);
+        assert(px[3] >= 250);
+        assert(px[0] >= 170 && px[0] <= 254);
+        assert(px[1] >= 150 && px[1] <= 254);
+        assert(px[2] >= 130 && px[2] <= 254);
+        glDeleteTextures(1, &hdr_tex);
+    }
+
     executor.shutdown();
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(display, ctx);
@@ -302,6 +365,6 @@ int main() {
     }
     eglTerminate(display);
 
-    std::printf("[PASS] All 12 clean-room GLSL ES 3.0 shaders compiled, executed & passed pixel sanity on Mesa llvmpipe!\n");
+    std::printf("[PASS] All 13 clean-room GLSL ES 3.0 shaders compiled, executed & passed pixel sanity on Mesa llvmpipe!\n");
     return 0;
 }

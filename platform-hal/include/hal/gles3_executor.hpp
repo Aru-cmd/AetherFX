@@ -9,13 +9,37 @@
 
 namespace aether::hal {
 
+/// Resolved video texture binding supplied by MediaHAL before `Gles3Executor::execute`.
+struct ResolvedVideoResource {
+    bool valid = false;
+    bool is_oes = false;
+    uint32_t tex_id = 0;
+    float st_matrix[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f,
+    };
+};
+
+/// Abstract external texture provider decoupling RenderHAL from MediaHAL / Android NDK.
+class IExternalResourceProvider {
+public:
+    virtual ~IExternalResourceProvider() = default;
+    virtual uint32_t resolve_asset_texture(uint64_t asset_key56) = 0;
+    virtual ResolvedVideoResource resolve_video_layer(uint64_t layer_key56) = 0;
+};
+
 /// Pre-linked GLES 3.0 shader program with cached uniform locations (zero per-frame lookups).
 struct CachedProgram {
     uint32_t program = 0;
     int32_t loc_mvp = -1;
     int32_t loc_tex0 = -1;
     int32_t loc_tex1 = -1;
+    int32_t loc_tex_oes = -1;
     int32_t loc_use_tex = -1;
+    int32_t loc_use_oes = -1;
+    int32_t loc_st_matrix = -1;
     int32_t loc_color = -1;
     int32_t loc_resolution = -1;
     int32_t loc_time = -1;
@@ -37,7 +61,12 @@ public:
     void shutdown();
 
     /// Executes all RenderCommands in `plan` on the currently bound EGLContext.
-    void execute(const RenderPlanSlice& plan, uint32_t surface_w, uint32_t surface_h);
+    void execute(
+        const RenderPlanSlice& plan,
+        uint32_t surface_w,
+        uint32_t surface_h,
+        IExternalResourceProvider* provider = nullptr
+    );
 
     size_t loaded_shader_count() const noexcept { return programs_.size(); }
     uint32_t fbo_handle(uint32_t slot) const noexcept;

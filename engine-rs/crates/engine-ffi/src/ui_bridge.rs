@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use aether_animation::{AnimatableProperty, InterpolationType, Keyframe};
-use aether_core_types::TimeUs;
+use aether_core_types::{Rational, TimeUs};
 use aether_effect_registry::{all_effects, instantiate_default_effect};
-use aether_history::{EditCommand, EditDomainError};
+use aether_history::{EditCommand, EditDomainError, HistoryManager};
 use aether_scene_model::{
-    EffectParamValue, Layer, LayerSource, PositionProp, TextAlign, TransformComponent,
+    uuid_to_key56, AssetKind, EffectParamValue, Layer, LayerSource, MediaAsset, PositionProp,
+    Project, TextAlign, TransformComponent, VideoColorSpace, VideoTransferFunc,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -368,6 +369,39 @@ pub struct LayerInspectorReadModel {
     pub effects: Vec<EffectInstanceSummaryDto>,
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MediaImportSpec {
+    pub comp_id: String,
+    pub uri: String,
+    pub display_name: String,
+    pub kind: String,
+    pub track_index: i32,
+    pub in_point_us: i64,
+    pub duration_us: i64,
+    pub width: i32,
+    pub height: i32,
+    pub color_space: i32,
+    pub transfer_func: i32,
+    pub has_audio: bool,
+    pub rotation_deg: i32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RegisteredAssetDto {
+    pub asset_id: String,
+    pub asset_key56: i64,
+    pub layer_id: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AssetBindingDto {
+    pub asset_id: String,
+    pub asset_key56: i64,
+    pub uri: String,
+    pub kind: String,
+    pub has_audio: bool,
+}
+
 #[derive(uniffi::Object)]
 pub struct AetherEngine {
     pub(crate) core: Arc<EngineCore>,
@@ -464,6 +498,150 @@ impl AetherEngine {
         })
     }
 
+    pub fn import_media_layer(
+        &self,
+        spec: MediaImportSpec,
+    ) -> Result<RegisteredAssetDto, EditError> {
+        let comp_uuid = parse_uuid(&spec.comp_id)?;
+        let asset_id = Uuid::new_v4();
+        let asset_key56 = uuid_to_key56(asset_id) as i64;
+        let kind = match spec.kind.as_str() {
+            "video" => AssetKind::Video,
+            "image" => AssetKind::Image,
+            "audio" => AssetKind::Audio,
+            other => {
+                return Err(EditDomainError::PropertyError(format!(
+                    "unsupported media kind: {other}"
+                ))
+                .into());
+            }
+        };
+
+        let dur_us = spec.duration_us.max(100_000);
+        let in_us = spec.in_point_us.max(0);
+        let out_us = in_us.saturating_add(dur_us);
+
+        let mut created_layer_id = Uuid::nil();
+        self.core.mutate(|ctrl| {
+            let comp = ctrl
+                .project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let comp_w = comp.width.max(1) as f32;
+            let comp_h = comp.height.max(1) as f32;
+
+            let asset_w = (spec.width > 0).then_some(spec.width as u32);
+            let asset_h = (spec.height > 0).then_some(spec.height as u32);
+            let asset = MediaAsset {
+                id: asset_id,
+                uri: spec.uri,
+                display_name: spec.display_name.clone(),
+                kind,
+                duration_us: Some(TimeUs(dur_us)),
+                width: asset_w,
+                height: asset_h,
+                color_space: VideoColorSpace::from_u8(spec.color_space.clamp(0, 2) as u8),
+                transfer_func: VideoTransferFunc::from_u8(spec.transfer_func.clamp(0, 2) as u8),
+                has_audio: spec.has_audio,
+                rotation_deg: spec.rotation_deg,
+            };
+
+            let (source, track_index) = match kind {
+                AssetKind::Video => (
+                    LayerSource::Video {
+                        asset_id,
+                        source_in_us: TimeUs::ZERO,
+                        speed: 1.0,
+                        reversed: false,
+                    },
+                    spec.track_index.max(0),
+                ),
+                AssetKind::Image => (LayerSource::Image { asset_id }, spec.track_index.max(0)),
+                AssetKind::Audio => (
+                    LayerSource::Audio {
+                        asset_id,
+                        source_in_us: TimeUs::ZERO,
+                        speed: 1.0,
+                        muted: false,
+                    },
+                    spec.track_index.min(-1),
+                ),
+                AssetKind::Font => (LayerSource::NullObject, 1),
+            };
+
+            let mut layer = Layer::new(
+                spec.display_name,
+                source,
+                track_index,
+                TimeUs(in_us),
+                TimeUs(out_us),
+            );
+            if matches!(kind, AssetKind::Video | AssetKind::Image) {
+                let lw = asset_w.unwrap_or(comp.width).max(1) as f32;
+                let lh = asset_h.unwrap_or(comp.height).max(1) as f32;
+                let fit = (comp_w / lw).min(comp_h / lh);
+                let mut tr = TransformComponent::at_position([comp_w * 0.5, comp_h * 0.5, 0.0]);
+                tr.anchor.static_value = [lw * 0.5, lh * 0.5, 0.0];
+                tr.scale.static_value = [fit, fit, 1.0];
+                layer.transform = tr;
+            }
+            created_layer_id = layer.id;
+
+            ctrl.history.execute(
+                &mut ctrl.project,
+                EditCommand::AddAssetLayer {
+                    comp_id: comp_uuid,
+                    asset,
+                    layer: Box::new(layer),
+                    insert_index: None,
+                },
+            )?;
+            Ok(())
+        })?;
+
+        Ok(RegisteredAssetDto {
+            asset_id: asset_id.to_string(),
+            asset_key56,
+            layer_id: created_layer_id.to_string(),
+        })
+    }
+
+    pub fn list_project_assets(&self) -> Vec<AssetBindingDto> {
+        let snap = self.core.snapshot.load();
+        snap.project
+            .assets
+            .assets
+            .values()
+            .map(|a| AssetBindingDto {
+                asset_id: a.id.to_string(),
+                asset_key56: uuid_to_key56(a.id) as i64,
+                uri: a.uri.clone(),
+                kind: match a.kind {
+                    AssetKind::Video => "video",
+                    AssetKind::Image => "image",
+                    AssetKind::Audio => "audio",
+                    AssetKind::Font => "font",
+                }
+                .to_owned(),
+                has_audio: a.has_audio,
+            })
+            .collect()
+    }
+
+    pub fn reset_project(&self, width: i32, height: i32, fps_num: i32, fps_den: i32) -> i64 {
+        let w = width.clamp(16, 4096) as u32;
+        let h = height.clamp(16, 4096) as u32;
+        let fps = Rational::new(fps_num.clamp(1, 240) as u32, fps_den.max(1) as u32);
+        self.core.audio_store.clear_all();
+        self.core
+            .mutate(|ctrl| {
+                ctrl.project = Project::new_default("Untitled Project", w, h, fps);
+                ctrl.history = HistoryManager::default();
+                Ok(())
+            })
+            .unwrap_or_else(|_| self.get_state_version())
+    }
+
     pub fn get_timeline_snapshot(&self, comp_id: String) -> Result<TimelineReadModel, EditError> {
         let uuid = parse_uuid(&comp_id)?;
         let snap = self.core.snapshot.load();
@@ -521,6 +699,12 @@ impl AetherEngine {
         let (intrinsic_width, intrinsic_height) = match &layer.source {
             LayerSource::Solid { width, height, .. } => {
                 ((*width).max(1) as f32, (*height).max(1) as f32)
+            }
+            LayerSource::Image { asset_id } | LayerSource::Video { asset_id, .. } => {
+                let asset = snap.project.assets.get(*asset_id);
+                let w = asset.and_then(|a| a.width).unwrap_or(comp.width).max(1) as f32;
+                let h = asset.and_then(|a| a.height).unwrap_or(comp.height).max(1) as f32;
+                (w, h)
             }
             LayerSource::Text { .. } => (comp.width as f32 * 0.6, comp.height as f32 * 0.15),
             LayerSource::Audio { .. } | LayerSource::NullObject | LayerSource::Camera25D { .. } => {
