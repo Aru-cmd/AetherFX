@@ -5,7 +5,7 @@
   "license": "GPL-3.0",
   "architecture": "Hybrid (Rust Core AE-Superset [arc-swap + UniFFI + cbindgen] + Thin C++20 Platform HAL + Kotlin Compose)",
   "active_milestone": "M1",
-  "active_sprint": "S05",
+  "active_sprint": "S06",
   "milestones": [
     {
       "id": "M0",
@@ -92,7 +92,7 @@
         {
           "id": "S05",
           "title": "UnifiedTimeline Compose v1, Viewport Gizmos & QuickInspector",
-          "status": "in_progress",
+          "status": "done",
           "tasks": [
             "ViewportCanvas + touch drag/pinch/rotate gizmos + snap guides",
             "UnifiedTimeline 60fps: sticky ruler, trim/split, Magnetic Mode toggle",
