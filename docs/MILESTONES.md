@@ -52,7 +52,7 @@
 - [x] animation: Cubic Bezier Newton-Raphson + AE Speed/Influence + Spatial Tangents
 - [x] history: Command + Inverse Delta Undo/Redo + arc-swap Immutable Snapshot + Mozilla UniFFI UI bridge
 
-### ⬜ S04 — effect-registry (ae_match_name), render-plan & 10 Clean-Room Core GLSL Shaders (`pending`)
+### 🚧 S04 — effect-registry (ae_match_name), render-plan & 10 Clean-Room Core GLSL Shaders (`in_progress`)
 - [ ] effect-registry with canonical ae_match_name, typed param schema & single shader_id source (include_str!)
 - [ ] 10 Clean-Room GLSL 300 es shaders (BCS, Gaussian, Glow, ChromaKey, MotionTile, Vignette, RGBSplit, Shake, Sharpen, Exposure)
 - [ ] render-plan culling, Mat4 hierarchy, Typed Resource Handle & ping-pong FBO allocator + cached GL uniform locations

@@ -1,14 +1,19 @@
 mod core;
 pub mod ui_bridge;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use aether_core_types::{CapabilityFlags, TimeUs};
-use aether_render_plan::{build_smoke_test_plan, RenderCommand, RenderPlanSlice};
+use aether_render_plan::{
+    build_composition_plan, build_smoke_test_plan, RenderCommand, RenderPlanSlice,
+    ShaderCatalogSlice, ShaderSourceEntry,
+};
 
 use crate::core::EngineCore;
 
 uniffi::setup_scaffolding!();
+
+static SHADER_CATALOG_CACHE: OnceLock<Box<[ShaderSourceEntry]>> = OnceLock::new();
 
 /// Opaque handle owning all Rust engine state safely behind a RwLock.
 pub struct EngineHandle {
@@ -84,13 +89,23 @@ pub unsafe extern "C" fn engine_plan_frame(
     }
     let engine = &*handle;
     let snap = engine.core.snapshot.load();
-    let plan = build_smoke_test_plan(
-        TimeUs(time_us),
-        viewport_w,
-        viewport_h,
-        &snap.capabilities,
-        is_export != 0,
-    );
+    let plan = match snap.project.root_composition() {
+        Some(comp) => build_composition_plan(
+            comp,
+            TimeUs(time_us),
+            viewport_w,
+            viewport_h,
+            &snap.capabilities,
+            is_export != 0,
+        ),
+        None => build_smoke_test_plan(
+            TimeUs(time_us),
+            viewport_w,
+            viewport_h,
+            &snap.capabilities,
+            is_export != 0,
+        ),
+    };
     plan.into_ffi_slice()
 }
 
@@ -106,6 +121,28 @@ pub unsafe extern "C" fn engine_free_plan(plan: RenderPlanSlice) {
             plan.commands_len,
             plan.commands_cap,
         );
+    }
+}
+
+/// Returns the static catalog of clean-room GLSL ES 3.0 shaders embedded in Rust.
+#[no_mangle]
+pub extern "C" fn engine_get_shader_catalog() -> ShaderCatalogSlice {
+    let entries = SHADER_CATALOG_CACHE.get_or_init(|| {
+        aether_effect_registry::all_shader_programs()
+            .iter()
+            .map(|p| ShaderSourceEntry {
+                shader_id: p.shader_id,
+                vert_ptr: p.vert_src.as_ptr(),
+                vert_len: p.vert_src.len(),
+                frag_ptr: p.frag_src.as_ptr(),
+                frag_len: p.frag_src.len(),
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice()
+    });
+    ShaderCatalogSlice {
+        entries_ptr: entries.as_ptr(),
+        entries_len: entries.len(),
     }
 }
 
@@ -135,6 +172,10 @@ mod tests {
 
     #[test]
     fn ffi_lifecycle_roundtrip_has_no_ub() {
+        let catalog = engine_get_shader_catalog();
+        assert_eq!(catalog.entries_len, 12);
+        assert!(!catalog.entries_ptr.is_null());
+
         unsafe {
             let h = engine_create();
             assert!(!h.is_null());
@@ -151,8 +192,9 @@ mod tests {
             let stored = engine_get_capabilities(h);
             assert_eq!(stored.tier, 3);
 
+            // Empty default comp emits BindFbo(0), Clear, BlitToOutput(0)
             let plan = engine_plan_frame(h, 500_000, 1080, 1920, 0);
-            assert_eq!(plan.commands_len, 4);
+            assert_eq!(plan.commands_len, 3);
             assert_eq!(plan.use_fp16_fbo, 1);
             engine_free_plan(plan);
             engine_destroy(h);
@@ -162,6 +204,8 @@ mod tests {
     #[test]
     fn uniffi_engine_shares_core_with_c_abi_and_notifies_lock_free() {
         let ui = AetherEngine::new();
+        assert_eq!(ui.list_effect_catalog().len(), 10);
+
         let last_seen = Arc::new(AtomicI64::new(0));
         ui.register_state_listener(Arc::new(ReentrantListener {
             engine: Arc::clone(&ui),
@@ -206,12 +250,21 @@ mod tests {
         })
         .unwrap();
 
+        ui.dispatch_command(UiEditCommand::AddLayerEffect {
+            comp_id: root_id.clone(),
+            layer_id: layer_id.clone(),
+            effect_type_id: "light.glow".to_owned(),
+        })
+        .unwrap();
+
         let insp = ui.get_layer_inspector(layer_id, 500_000).unwrap();
         assert!((insp.position.x - 250.0).abs() < 1e-4);
         assert_eq!(insp.position_keyframes.len(), 1);
         assert_eq!(insp.position_keyframes[0].time_us, 500_000);
+        assert_eq!(insp.effects.len(), 1);
+        assert_eq!(insp.effects[0].effect_type_id, "light.glow");
 
-        // Capabilities mutated via C-ABI share the exact same EngineCore & bump version!
+        // Capabilities mutated via C-ABI share the exact same EngineCore & emit 4 FBO slots for Glow!
         unsafe {
             let caps = CapabilityFlags {
                 total_ram_mb: 8192,
@@ -223,6 +276,8 @@ mod tests {
             engine_set_capabilities(raw_handle, caps);
             let plan = engine_plan_frame(raw_handle, 100_000, 1080, 1920, 0);
             assert_eq!(plan.use_fp16_fbo, 1);
+            assert_eq!(plan.required_fbo_slots, 4);
+            assert!(plan.commands_len >= 10);
             engine_free_plan(plan);
             engine_destroy(raw_handle);
         }

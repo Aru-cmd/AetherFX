@@ -6,11 +6,15 @@ on:
     paths:
       - "engine-rs/**"
       - "platform-hal/include/engine_ffi.h"
+      - "platform-hal/render_hal/gles3/**"
+      - "platform-hal/tests/test_mesa_shaders.cpp"
       - ".github/workflows/rust-core-ci.yml"
   pull_request:
     paths:
       - "engine-rs/**"
       - "platform-hal/include/engine_ffi.h"
+      - "platform-hal/render_hal/gles3/**"
+      - "platform-hal/tests/test_mesa_shaders.cpp"
       - ".github/workflows/rust-core-ci.yml"
   workflow_dispatch:
 
@@ -56,3 +60,17 @@ jobs:
             --config crates/engine-ffi/uniffi.toml \
             --no-format
           test -f /tmp/uniffi-kt/id/ryzaru/effect/bridge/uniffi/aether_engine_ffi.kt
+
+      - name: Verify Clean-Room GLSL ES 3.0 Shaders on Mesa llvmpipe (ADR-009)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1-mesa-dev libgles2-mesa-dev
+          clang++ -std=c++20 -Wall -Wextra -Werror -DAETHER_HAS_GLES3=1 \
+            -I../platform-hal/include \
+            ../platform-hal/render_hal/gles3/gles3_executor.cpp \
+            ../platform-hal/tests/test_mesa_shaders.cpp \
+            target/debug/libaether_engine_ffi.so \
+            -Wl,-rpath,'$ORIGIN' \
+            -lEGL -lGLESv2 \
+            -o /tmp/test_mesa_shaders
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LD_LIBRARY_PATH=target/debug /tmp/test_mesa_shaders

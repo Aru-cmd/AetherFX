@@ -152,6 +152,25 @@ typedef struct RenderPlanSlice {
     uint8_t use_fp16_fbo;
 } RenderPlanSlice;
 
+/**
+ * Static GLSL ES 3.0 shader source pair exposed from Rust `.rodata` to C++ `ShaderCache`.
+ */
+typedef struct ShaderSourceEntry {
+    uint32_t shader_id;
+    const uint8_t *vert_ptr;
+    uintptr_t vert_len;
+    const uint8_t *frag_ptr;
+    uintptr_t frag_len;
+} ShaderSourceEntry;
+
+/**
+ * Non-owning static slice of all registered GLSL ES 3.0 shader programs.
+ */
+typedef struct ShaderCatalogSlice {
+    const struct ShaderSourceEntry *entries_ptr;
+    uintptr_t entries_len;
+} ShaderCatalogSlice;
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -197,6 +216,11 @@ struct RenderPlanSlice engine_plan_frame(const struct EngineHandle *handle,
  * `plan` must have been returned by `engine_plan_frame` and not previously freed.
  */
 void engine_free_plan(struct RenderPlanSlice plan);
+
+/**
+ * Returns the static catalog of clean-room GLSL ES 3.0 shaders embedded in Rust.
+ */
+struct ShaderCatalogSlice engine_get_shader_catalog(void);
 
 #ifdef __cplusplus
 }  // extern "C"

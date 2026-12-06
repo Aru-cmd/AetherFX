@@ -4,6 +4,7 @@ members = [
     "crates/core-types",
     "crates/animation",
     "crates/scene-model",
+    "crates/effect-registry",
     "crates/history",
     "crates/render-plan",
     "crates/engine-ffi",

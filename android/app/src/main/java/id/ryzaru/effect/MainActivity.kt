@@ -49,6 +49,8 @@ import id.ryzaru.effect.bridge.DeviceCapabilityProbe
 import id.ryzaru.effect.bridge.EngineSession
 import id.ryzaru.effect.bridge.uniffi.RgbaDto
 import id.ryzaru.effect.bridge.uniffi.UiEditCommand
+import id.ryzaru.effect.bridge.uniffi.UiInterpolation
+import id.ryzaru.effect.bridge.uniffi.Vec3Dto
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -58,7 +60,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    Fase0DebugViewport()
+                    StudioDebugViewport()
                 }
             }
         }
@@ -66,7 +68,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Fase0DebugViewport() {
+private fun StudioDebugViewport() {
     val context = LocalContext.current
     var forceOverride by remember { mutableStateOf(false) }
     val baseCaps: DeviceCapabilities = remember { DeviceCapabilityProbe.probe(context) }
@@ -119,9 +121,88 @@ private fun Fase0DebugViewport() {
     val session = sessionResult.getOrThrow()
     val stateVersion by session.stateVersion.collectAsState()
     val rootCompId = remember(session) { session.uiEngine.getRootCompId() }
+    val catalogSize = remember(session) { session.uiEngine.listEffectCatalog().size }
+
+    // Seed one keyframed animated Solid layer so Scene Graph + Bezier + GLES3 shaders render live
+    LaunchedEffect(session, rootCompId) {
+        runCatching {
+            val initial = session.uiEngine.getTimelineSnapshot(rootCompId)
+            if (initial.layers.isEmpty()) {
+                session.uiEngine.beginTransaction("Seed Starter Scene")
+                session.uiEngine.dispatchCommand(
+                    UiEditCommand.AddSolidLayer(
+                        compId = rootCompId,
+                        name = "Hero Card",
+                        trackIndex = 0,
+                        inPointUs = 0L,
+                        outPointUs = 10_000_000L,
+                        color = RgbaDto(0.32f, 0.56f, 0.98f, 1.0f),
+                    )
+                )
+                val seeded = session.uiEngine.getTimelineSnapshot(rootCompId)
+                val heroId = seeded.layers.firstOrNull()?.layerId
+                if (heroId != null) {
+                    session.uiEngine.dispatchCommand(
+                        UiEditCommand.SetLayerRotation(
+                            compId = rootCompId,
+                            layerId = heroId,
+                            rotation = Vec3Dto(0f, 0f, 0f),
+                            keyframeTimeUs = 0L,
+                            easing = UiInterpolation.Linear,
+                        )
+                    )
+                    session.uiEngine.dispatchCommand(
+                        UiEditCommand.SetLayerRotation(
+                            compId = rootCompId,
+                            layerId = heroId,
+                            rotation = Vec3Dto(0f, 0f, 360f),
+                            keyframeTimeUs = 10_000_000L,
+                            easing = UiInterpolation.Linear,
+                        )
+                    )
+                    session.uiEngine.dispatchCommand(
+                        UiEditCommand.SetLayerScale(
+                            compId = rootCompId,
+                            layerId = heroId,
+                            scale = Vec3Dto(0.75f, 0.75f, 1f),
+                            keyframeTimeUs = 0L,
+                            easing = UiInterpolation.CubicBezier(0.35f, -0.25f, 0.65f, 1.35f),
+                        )
+                    )
+                    session.uiEngine.dispatchCommand(
+                        UiEditCommand.SetLayerScale(
+                            compId = rootCompId,
+                            layerId = heroId,
+                            scale = Vec3Dto(1.05f, 1.05f, 1f),
+                            keyframeTimeUs = 5_000_000L,
+                            easing = UiInterpolation.CubicBezier(0.35f, -0.25f, 0.65f, 1.35f),
+                        )
+                    )
+                    session.uiEngine.dispatchCommand(
+                        UiEditCommand.SetLayerScale(
+                            compId = rootCompId,
+                            layerId = heroId,
+                            scale = Vec3Dto(0.75f, 0.75f, 1f),
+                            keyframeTimeUs = 10_000_000L,
+                            easing = UiInterpolation.Linear,
+                        )
+                    )
+                }
+                session.uiEngine.commitTransaction()
+            }
+        }
+    }
+
     val timeline = remember(session, rootCompId, stateVersion) {
         session.uiEngine.getTimelineSnapshot(rootCompId)
     }
+    val topLayerId = timeline.layers.lastOrNull()?.layerId
+    val topLayerFxCount = remember(session, topLayerId, stateVersion) {
+        topLayerId?.let { id ->
+            runCatching { session.uiEngine.getLayerInspector(id, 0L).effects.size }.getOrDefault(0)
+        } ?: 0
+    }
+
     var activeTier by remember { mutableIntStateOf(session.applyCapabilities(baseCaps)) }
     var fps by remember { mutableFloatStateOf(0f) }
 
@@ -187,19 +268,19 @@ private fun Fase0DebugViewport() {
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Text(
-                text = String.format(Locale.US, "AetherFX v0.0.1-alpha · %.1f FPS", fps),
+                text = String.format(Locale.US, "AetherFX v0.1-dev · %.1f FPS · %d Core Shaders", fps, catalogSize),
                 color = Color.White,
                 style = MaterialTheme.typography.titleSmall
             )
             Text(
-                text = "$tierLabel | GLES ${baseCaps.glesMajor}.${baseCaps.glesMinor} | RAM ${baseCaps.totalRamMb} MB | HW Decoders: ${baseCaps.maxHwDecoders} | FP16: ${baseCaps.hasFp16Fbo} | Vulkan1.1: ${baseCaps.hasVulkan11}",
+                text = "$tierLabel | GLES ${baseCaps.glesMajor}.${baseCaps.glesMinor} | RAM ${baseCaps.totalRamMb} MB | HW Decoders: ${baseCaps.maxHwDecoders} | FP16: ${baseCaps.hasFp16Fbo}",
                 color = Color(0xFFB6C2E2),
                 style = MaterialTheme.typography.bodySmall
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -214,31 +295,34 @@ private fun Fase0DebugViewport() {
                 )
             }
             Text(
-                text = "UniFFI State v${timeline.stateVersion} · Layers: ${timeline.layers.size} · Magnetic: ${if (timeline.magneticPrimaryTrack) "ON" else "OFF"}",
+                text = "State v${timeline.stateVersion} · Layers: ${timeline.layers.size} · Top FX: $topLayerFxCount · Magnetic: ${if (timeline.magneticPrimaryTrack) "ON" else "OFF"}",
                 color = Color(0xFF93C5FD),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 4.dp)
             )
+            val btnPad = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val btnPad = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 OutlinedButton(
                     contentPadding = btnPad,
                     onClick = {
                         runCatching {
                             val idx = timeline.layers.size
+                            val r = if (idx % 2 == 0) 0.32f else 0.96f
+                            val g = if (idx % 2 == 0) 0.56f else 0.42f
+                            val b = if (idx % 2 == 0) 0.98f else 0.65f
                             session.uiEngine.dispatchCommand(
                                 UiEditCommand.AddSolidLayer(
                                     compId = rootCompId,
                                     name = "Solid ${idx + 1}",
-                                    trackIndex = 0,
-                                    inPointUs = idx * 2_000_000L,
-                                    outPointUs = (idx + 1) * 2_000_000L,
-                                    color = RgbaDto(0.32f, 0.56f, 0.98f, 1.0f),
+                                    trackIndex = idx,
+                                    inPointUs = 0L,
+                                    outPointUs = 10_000_000L,
+                                    color = RgbaDto(r, g, b, 0.85f),
                                 )
                             )
                         }
@@ -246,6 +330,51 @@ private fun Fase0DebugViewport() {
                 ) {
                     Text("+ Solid")
                 }
+                OutlinedButton(
+                    contentPadding = btnPad,
+                    enabled = topLayerId != null,
+                    onClick = {
+                        val id = topLayerId ?: return@OutlinedButton
+                        runCatching {
+                            session.uiEngine.beginTransaction("Add Glow & Blur")
+                            session.uiEngine.dispatchCommand(
+                                UiEditCommand.AddLayerEffect(rootCompId, id, "light.glow")
+                            )
+                            session.uiEngine.dispatchCommand(
+                                UiEditCommand.AddLayerEffect(rootCompId, id, "blur.gaussian")
+                            )
+                            session.uiEngine.commitTransaction()
+                        }
+                    }
+                ) {
+                    Text("+ Glow+Blur")
+                }
+                OutlinedButton(
+                    contentPadding = btnPad,
+                    enabled = topLayerId != null,
+                    onClick = {
+                        val id = topLayerId ?: return@OutlinedButton
+                        runCatching {
+                            session.uiEngine.beginTransaction("Add Shake & RGB Split")
+                            session.uiEngine.dispatchCommand(
+                                UiEditCommand.AddLayerEffect(rootCompId, id, "distort.shake")
+                            )
+                            session.uiEngine.dispatchCommand(
+                                UiEditCommand.AddLayerEffect(rootCompId, id, "distort.rgb_split")
+                            )
+                            session.uiEngine.commitTransaction()
+                        }
+                    }
+                ) {
+                    Text("+ Shake+RGB")
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 OutlinedButton(
                     contentPadding = btnPad,
                     onClick = {

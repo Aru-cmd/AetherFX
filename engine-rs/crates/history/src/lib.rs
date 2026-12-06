@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
 
 use aether_core_types::TimeUs;
-use aether_scene_model::{Layer, LayerBlendMode, LayerTimingChange, Project, TransformComponent};
+use aether_scene_model::{
+    EffectInstance, Layer, LayerBlendMode, LayerTimingChange, Project, TransformComponent,
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -72,6 +74,11 @@ pub enum EditCommand {
         layer_id: Uuid,
         new_transform: Box<TransformComponent>,
     },
+    UpdateEffects {
+        comp_id: Uuid,
+        layer_id: Uuid,
+        new_effects: Vec<EffectInstance>,
+    },
     SetLayerVisibility {
         comp_id: Uuid,
         layer_id: Uuid,
@@ -95,6 +102,7 @@ impl EditCommand {
             Self::SplitLayer { .. } => "Split Layer",
             Self::DuplicateLayer { .. } => "Duplicate Layer",
             Self::UpdateTransform { .. } => "Update Transform",
+            Self::UpdateEffects { .. } => "Update Effects",
             Self::SetLayerVisibility { .. } => "Toggle Layer Visibility",
             Self::SetLayerBlendMode { .. } => "Set Blend Mode",
         }
@@ -129,6 +137,11 @@ pub enum ReversibleOp {
         comp_id: Uuid,
         layer_id: Uuid,
         transform: Box<TransformComponent>,
+    },
+    SetLayerEffects {
+        comp_id: Uuid,
+        layer_id: Uuid,
+        effects: Vec<EffectInstance>,
     },
     SetLayerFlags {
         comp_id: Uuid,
@@ -224,6 +237,24 @@ impl ReversibleOp {
                     comp_id,
                     layer_id,
                     transform: Box::new(prev),
+                })
+            }
+            Self::SetLayerEffects {
+                comp_id,
+                layer_id,
+                effects,
+            } => {
+                let comp = project
+                    .composition_mut(comp_id)
+                    .ok_or(EditDomainError::CompNotFound(comp_id))?;
+                let layer = comp
+                    .layer_by_id_mut(layer_id)
+                    .ok_or(EditDomainError::LayerNotFound(layer_id))?;
+                let prev = std::mem::replace(&mut layer.effects, effects);
+                Ok(Self::SetLayerEffects {
+                    comp_id,
+                    layer_id,
+                    effects: prev,
                 })
             }
             Self::SetLayerFlags {
@@ -424,6 +455,23 @@ fn coalesce_ops(existing: &mut Vec<ReversibleOp>, incoming: Vec<ReversibleOp>) {
                     matches!(
                         op,
                         ReversibleOp::SetLayerTransform {
+                            comp_id: c,
+                            layer_id: l,
+                            ..
+                        } if c == comp_id && l == layer_id
+                    )
+                });
+                if already_captured {
+                    return;
+                }
+            }
+            ReversibleOp::SetLayerEffects {
+                comp_id, layer_id, ..
+            } => {
+                let already_captured = existing.iter().any(|op| {
+                    matches!(
+                        op,
+                        ReversibleOp::SetLayerEffects {
                             comp_id: c,
                             layer_id: l,
                             ..
@@ -706,6 +754,24 @@ fn apply_command(
                 comp_id,
                 layer_id,
                 transform: Box::new(prev),
+            }])
+        }
+        EditCommand::UpdateEffects {
+            comp_id,
+            layer_id,
+            new_effects,
+        } => {
+            let comp = project
+                .composition_mut(comp_id)
+                .ok_or(EditDomainError::CompNotFound(comp_id))?;
+            let layer = comp
+                .layer_by_id_mut(layer_id)
+                .ok_or(EditDomainError::LayerNotFound(layer_id))?;
+            let prev = std::mem::replace(&mut layer.effects, new_effects);
+            Ok(vec![ReversibleOp::SetLayerEffects {
+                comp_id,
+                layer_id,
+                effects: prev,
             }])
         }
         EditCommand::SetLayerVisibility {
@@ -1070,5 +1136,67 @@ mod tests {
         )
         .unwrap();
         assert!(!hist.can_redo());
+    }
+
+    #[test]
+    fn effect_stack_updates_coalesce_in_transaction_and_undo_cleanly() {
+        let mut proj = Project::new_default("FxHist", 1080, 1920, Rational::FPS_30);
+        let comp_id = proj.root_comp_id;
+        let mut hist = HistoryManager::default();
+
+        let layer = make_solid("Target", 0, 0, 4_000);
+        let layer_id = layer.id;
+        hist.execute(
+            &mut proj,
+            EditCommand::AddLayer {
+                comp_id,
+                layer: Box::new(layer),
+                insert_index: None,
+            },
+        )
+        .unwrap();
+
+        let fx_id = Uuid::new_v4();
+        hist.begin_transaction("Scrub Blur");
+        for step in 1..=20 {
+            let fx = EffectInstance {
+                id: fx_id,
+                effect_type_id: "blur.gaussian".to_owned(),
+                ae_match_name: Some("ADBE Gaussian Blur 2".to_owned()),
+                enabled: step % 2 == 0,
+                is_unsupported_placeholder: false,
+                params: Default::default(),
+            };
+            hist.execute(
+                &mut proj,
+                EditCommand::UpdateEffects {
+                    comp_id,
+                    layer_id,
+                    new_effects: vec![fx],
+                },
+            )
+            .unwrap();
+        }
+        hist.commit_transaction();
+
+        assert_eq!(hist.undo_len(), 2);
+        assert_eq!(
+            proj.composition(comp_id)
+                .unwrap()
+                .layer_by_id(layer_id)
+                .unwrap()
+                .effects
+                .len(),
+            1
+        );
+
+        hist.undo(&mut proj).unwrap();
+        assert!(proj
+            .composition(comp_id)
+            .unwrap()
+            .layer_by_id(layer_id)
+            .unwrap()
+            .effects
+            .is_empty());
     }
 }

@@ -111,12 +111,50 @@ impl RenderCommand {
     }
 
     pub fn draw_solid_quad(target_fbo: u32, mvp: Mat4, rgba: [f32; 4]) -> Self {
+        Self::draw_quad(
+            target_fbo,
+            pack_resource_handle(ResourceKind::Solid, 0),
+            mvp,
+            rgba,
+            BlendMode::Normal as u8,
+        )
+    }
+
+    pub fn draw_quad(
+        target_fbo: u32,
+        source_handle: u64,
+        mvp: Mat4,
+        rgba: [f32; 4],
+        blend_mode: u8,
+    ) -> Self {
         Self {
             op: RenderOp::DrawTexturedQuad,
             target_fbo,
-            source_handle: pack_resource_handle(ResourceKind::Solid, 0),
+            source_handle,
+            blend_mode,
             transform: mvp.to_cols_array(),
             color: rgba,
+            ..Self::default()
+        }
+    }
+
+    pub fn run_effect_pass(
+        target_fbo: u32,
+        source_fbo_slot: u32,
+        aux_handle: u64,
+        shader_id: u32,
+        time_sec: f32,
+        progress: f32,
+        params: [f32; 16],
+    ) -> Self {
+        Self {
+            op: RenderOp::RunEffectPass,
+            target_fbo,
+            source_handle: pack_resource_handle(ResourceKind::FboSlot, u64::from(source_fbo_slot)),
+            aux_handle,
+            shader_id,
+            color: [time_sec, progress, 0.0, 0.0],
+            params,
             ..Self::default()
         }
     }
@@ -149,6 +187,28 @@ pub struct RenderPlanSlice {
     pub render_height: u32,
     pub required_fbo_slots: u16,
     pub use_fp16_fbo: u8,
+}
+
+/// Static GLSL ES 3.0 shader source pair exposed from Rust `.rodata` to C++ `ShaderCache`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct ShaderSourceEntry {
+    pub shader_id: u32,
+    pub vert_ptr: *const u8,
+    pub vert_len: usize,
+    pub frag_ptr: *const u8,
+    pub frag_len: usize,
+}
+
+// SAFETY: Pointers always reference `'static` UTF-8 shader slices embedded via `include_str!`.
+unsafe impl Sync for ShaderSourceEntry {}
+
+/// Non-owning static slice of all registered GLSL ES 3.0 shader programs.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct ShaderCatalogSlice {
+    pub entries_ptr: *const ShaderSourceEntry,
+    pub entries_len: usize,
 }
 
 impl RenderPlan {

@@ -82,7 +82,7 @@
         {
           "id": "S04",
           "title": "effect-registry (ae_match_name), render-plan & 10 Clean-Room Core GLSL Shaders",
-          "status": "pending",
+          "status": "in_progress",
           "tasks": [
             "effect-registry with canonical ae_match_name, typed param schema & single shader_id source (include_str!)",
             "10 Clean-Room GLSL 300 es shaders (BCS, Gaussian, Glow, ChromaKey, MotionTile, Vignette, RGBSplit, Shake, Sharpen, Exposure)",

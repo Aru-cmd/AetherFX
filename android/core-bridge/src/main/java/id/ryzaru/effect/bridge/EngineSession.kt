@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Unified Android bridge combining:
  * - Mozilla UniFFI (`uiEngine`) for Edit Commands, Timeline/Inspector Read-Models & StateFlow updates.
- * - C++20 RenderHAL JNI (`nativePtr`) sharing the exact same Arc-backed lock-free `EngineCore`.
+ * - C++20 RenderHAL JNI (`nativePtr`) driven by a dedicated render command queue sharing the exact
+ *   same Arc-backed lock-free `EngineCore`.
  */
 class EngineSession : AutoCloseable {
 
@@ -22,13 +23,14 @@ class EngineSession : AutoCloseable {
     private var nativePtr: Long
 
     init {
+        val sharedRenderHandle = uiEngine.createRenderHandle()
+        nativePtr = nativeCreate(sharedRenderHandle)
         uiEngine.registerStateListener(object : StateChangeCallback {
             override fun onStateChanged(stateVersion: Long) {
                 _stateVersion.value = stateVersion
+                requestRedraw()
             }
         })
-        val sharedRenderHandle = uiEngine.createRenderHandle()
-        nativePtr = nativeCreate(sharedRenderHandle)
     }
 
     fun applyCapabilities(caps: DeviceCapabilities): Int {
@@ -65,6 +67,24 @@ class EngineSession : AutoCloseable {
         }
     }
 
+    fun setPlaying(playing: Boolean) {
+        if (nativePtr != 0L) {
+            nativeSetPlaying(nativePtr, playing)
+        }
+    }
+
+    fun seekTo(timeUs: Long) {
+        if (nativePtr != 0L) {
+            nativeSeekTo(nativePtr, timeUs)
+        }
+    }
+
+    fun requestRedraw() {
+        if (nativePtr != 0L) {
+            nativeRequestRedraw(nativePtr)
+        }
+    }
+
     fun getRenderFps(): Float {
         return if (nativePtr != 0L) nativeGetFps(nativePtr) else 0f
     }
@@ -97,6 +117,9 @@ class EngineSession : AutoCloseable {
     private external fun nativeAttachSurface(ptr: Long, surface: Surface, width: Int, height: Int)
     private external fun nativeResizeSurface(ptr: Long, width: Int, height: Int)
     private external fun nativeDetachSurface(ptr: Long)
+    private external fun nativeSetPlaying(ptr: Long, playing: Boolean)
+    private external fun nativeSeekTo(ptr: Long, timeUs: Long)
+    private external fun nativeRequestRedraw(ptr: Long)
     private external fun nativeGetFps(ptr: Long): Float
 
     companion object {

@@ -11,6 +11,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [dependencies]
 aether-animation = { path = "../animation" }
 aether-core-types = { path = "../core-types" }
+aether-effect-registry = { path = "../effect-registry" }
 aether-history = { path = "../history" }
 aether-render-plan = { path = "../render-plan" }
 aether-scene-model = { path = "../scene-model" }

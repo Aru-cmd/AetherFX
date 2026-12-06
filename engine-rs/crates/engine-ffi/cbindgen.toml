@@ -21,4 +21,6 @@ include = [
     "BlendMode",
     "RenderCommand",
     "RenderPlanSlice",
+    "ShaderSourceEntry",
+    "ShaderCatalogSlice",
 ]

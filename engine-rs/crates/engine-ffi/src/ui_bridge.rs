@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use aether_animation::{InterpolationType, Keyframe};
+use aether_animation::{AnimatableProperty, InterpolationType, Keyframe};
 use aether_core_types::TimeUs;
+use aether_effect_registry::{all_effects, instantiate_default_effect};
 use aether_history::{EditCommand, EditDomainError};
-use aether_scene_model::{Layer, LayerSource, PositionProp};
+use aether_scene_model::{EffectParamValue, Layer, LayerSource, PositionProp, TransformComponent};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -193,6 +194,66 @@ pub enum UiEditCommand {
         property_name: String,
         keyframe_id: String,
     },
+    AddLayerEffect {
+        comp_id: String,
+        layer_id: String,
+        effect_type_id: String,
+    },
+    RemoveLayerEffect {
+        comp_id: String,
+        layer_id: String,
+        effect_id: String,
+    },
+    SetLayerEffectEnabled {
+        comp_id: String,
+        layer_id: String,
+        effect_id: String,
+        enabled: bool,
+    },
+    SetLayerEffectFloatParam {
+        comp_id: String,
+        layer_id: String,
+        effect_id: String,
+        param_name: String,
+        value: f32,
+        keyframe_time_us: Option<i64>,
+        easing: UiInterpolation,
+    },
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EffectParamDto {
+    pub name: String,
+    pub label: String,
+    pub default_value: f32,
+    pub min_value: f32,
+    pub max_value: f32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EffectCatalogEntryDto {
+    pub effect_type_id: String,
+    pub display_name: String,
+    pub ae_match_name: Option<String>,
+    pub category: String,
+    pub pass_count: i32,
+    pub params: Vec<EffectParamDto>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EffectParamValueDto {
+    pub name: String,
+    pub value: f32,
+    pub keyframe_count: i32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EffectInstanceSummaryDto {
+    pub effect_id: String,
+    pub effect_type_id: String,
+    pub ae_match_name: Option<String>,
+    pub enabled: bool,
+    pub params: Vec<EffectParamValueDto>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -249,6 +310,7 @@ pub struct LayerInspectorReadModel {
     pub scale_keyframes: Vec<KeyframeSummaryDto>,
     pub rotation_keyframes: Vec<KeyframeSummaryDto>,
     pub opacity_keyframes: Vec<KeyframeSummaryDto>,
+    pub effects: Vec<EffectInstanceSummaryDto>,
 }
 
 #[derive(uniffi::Object)]
@@ -280,6 +342,30 @@ impl AetherEngine {
 
     pub fn get_root_comp_id(&self) -> String {
         self.core.snapshot.load().project.root_comp_id.to_string()
+    }
+
+    pub fn list_effect_catalog(&self) -> Vec<EffectCatalogEntryDto> {
+        all_effects()
+            .iter()
+            .map(|def| EffectCatalogEntryDto {
+                effect_type_id: def.effect_type_id.to_owned(),
+                display_name: def.display_name.to_owned(),
+                ae_match_name: def.ae_match_name.map(str::to_owned),
+                category: def.category.as_str().to_owned(),
+                pass_count: i32::from(def.pass_count),
+                params: def
+                    .params
+                    .iter()
+                    .map(|p| EffectParamDto {
+                        name: p.name.to_owned(),
+                        label: p.label.to_owned(),
+                        default_value: p.default_value,
+                        min_value: p.min_value,
+                        max_value: p.max_value,
+                    })
+                    .collect(),
+            })
+            .collect()
     }
 
     pub fn begin_transaction(&self, label: String) {
@@ -406,6 +492,28 @@ impl AetherEngine {
             scale_keyframes: summarize_keyframes(layer, tr.scale.keyframes()),
             rotation_keyframes: summarize_keyframes(layer, tr.rotation.keyframes()),
             opacity_keyframes: summarize_keyframes(layer, tr.opacity.keyframes()),
+            effects: layer
+                .effects
+                .iter()
+                .map(|fx| EffectInstanceSummaryDto {
+                    effect_id: fx.id.to_string(),
+                    effect_type_id: fx.effect_type_id.clone(),
+                    ae_match_name: fx.ae_match_name.clone(),
+                    enabled: fx.enabled,
+                    params: fx
+                        .params
+                        .iter()
+                        .filter_map(|(k, v)| match v {
+                            EffectParamValue::Float(prop) => Some(EffectParamValueDto {
+                                name: k.clone(),
+                                value: prop.evaluate(local_t),
+                                keyframe_count: prop.keyframes().len() as i32,
+                            }),
+                            _ => None,
+                        })
+                        .collect(),
+                })
+                .collect(),
         })
     }
 
@@ -502,17 +610,26 @@ fn translate_ui_command(
             let comp = project
                 .composition(comp_uuid)
                 .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
-            let layer = Layer::new(
+            let solid_w = (comp.width / 2).max(1);
+            let solid_h = solid_w;
+            let mut layer = Layer::new(
                 name,
                 LayerSource::Solid {
                     color: color.into_arr(),
-                    width: comp.width,
-                    height: comp.height,
+                    width: solid_w,
+                    height: solid_h,
                 },
                 track_index,
                 TimeUs(in_point_us),
                 TimeUs(out_point_us),
             );
+            let mut tr = TransformComponent::at_position([
+                comp.width as f32 * 0.5,
+                comp.height as f32 * 0.5,
+                0.0,
+            ]);
+            tr.anchor.static_value = [solid_w as f32 * 0.5, solid_h as f32 * 0.5, 0.0];
+            layer.transform = tr;
             Ok(EditCommand::AddLayer {
                 comp_id: comp_uuid,
                 layer: Box::new(layer),
@@ -767,6 +884,142 @@ fn translate_ui_command(
                 comp_id: comp_uuid,
                 layer_id: layer_uuid,
                 new_transform: Box::new(tr),
+            })
+        }
+        UiEditCommand::AddLayerEffect {
+            comp_id,
+            layer_id,
+            effect_type_id,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let effect = instantiate_default_effect(&effect_type_id).ok_or_else(|| {
+                EditDomainError::PropertyError(format!("unknown effect type: {effect_type_id}"))
+            })?;
+            let mut new_effects = layer.effects.clone();
+            new_effects.push(effect);
+            Ok(EditCommand::UpdateEffects {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_effects,
+            })
+        }
+        UiEditCommand::RemoveLayerEffect {
+            comp_id,
+            layer_id,
+            effect_id,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let fx_uuid = parse_uuid(&effect_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut new_effects = layer.effects.clone();
+            let before = new_effects.len();
+            new_effects.retain(|e| e.id != fx_uuid);
+            if new_effects.len() == before {
+                return Err(EditDomainError::PropertyError(format!(
+                    "effect {fx_uuid} not found"
+                ))
+                .into());
+            }
+            Ok(EditCommand::UpdateEffects {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_effects,
+            })
+        }
+        UiEditCommand::SetLayerEffectEnabled {
+            comp_id,
+            layer_id,
+            effect_id,
+            enabled,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let fx_uuid = parse_uuid(&effect_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut new_effects = layer.effects.clone();
+            let fx = new_effects
+                .iter_mut()
+                .find(|e| e.id == fx_uuid)
+                .ok_or_else(|| {
+                    EditDomainError::PropertyError(format!("effect {fx_uuid} not found"))
+                })?;
+            fx.enabled = enabled;
+            Ok(EditCommand::UpdateEffects {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_effects,
+            })
+        }
+        UiEditCommand::SetLayerEffectFloatParam {
+            comp_id,
+            layer_id,
+            effect_id,
+            param_name,
+            value,
+            keyframe_time_us,
+            easing,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let fx_uuid = parse_uuid(&effect_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut new_effects = layer.effects.clone();
+            let fx = new_effects
+                .iter_mut()
+                .find(|e| e.id == fx_uuid)
+                .ok_or_else(|| {
+                    EditDomainError::PropertyError(format!("effect {fx_uuid} not found"))
+                })?;
+            let entry = fx.params.entry(param_name.clone()).or_insert_with(|| {
+                EffectParamValue::Float(AnimatableProperty::new_static(
+                    param_name.clone(),
+                    None,
+                    value,
+                ))
+            });
+            match entry {
+                EffectParamValue::Float(prop) => {
+                    if let Some(t_comp) = keyframe_time_us {
+                        let local_t = layer.comp_to_local_time(TimeUs(t_comp));
+                        prop.upsert_keyframe(Keyframe::new(local_t, value, easing.into()));
+                    } else {
+                        prop.static_value = value;
+                    }
+                }
+                _ => {
+                    return Err(EditDomainError::PropertyError(format!(
+                        "effect param {param_name} is not float"
+                    ))
+                    .into());
+                }
+            }
+            Ok(EditCommand::UpdateEffects {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_effects,
             })
         }
     }
