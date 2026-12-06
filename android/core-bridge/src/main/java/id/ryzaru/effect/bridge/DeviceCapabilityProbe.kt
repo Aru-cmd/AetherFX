@@ -8,6 +8,7 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES30
 import android.os.Build
+import java.util.concurrent.atomic.AtomicReference
 
 data class DeviceCapabilities(
     val tier: Int,
@@ -35,10 +36,12 @@ data class DeviceCapabilities(
 object DeviceCapabilityProbe {
 
     fun probe(context: Context, forceUnlockOverride: Boolean = false): DeviceCapabilities {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(memInfo)
-        val totalRamMb = (memInfo.totalMem / (1024L * 1024L)).toInt().coerceAtLeast(1024)
+        val totalRamMb = runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            (memInfo.totalMem / (1024L * 1024L)).toInt().coerceAtLeast(1024)
+        }.getOrDefault(3072)
 
         val glesInfo = probeGlesCapabilities()
         val maxHwDecoders = probeMaxHwVideoDecoders()
@@ -84,17 +87,25 @@ object DeviceCapabilityProbe {
     }
 
     private fun probeSafeVulkan11(context: Context, gpuRenderer: String): Boolean {
-        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x00401000)) {
-            return false
-        }
-        // Conservative driver blacklist on Android 9/10 legacy GPUs (Spec 01 §2.2)
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
-            val r = gpuRenderer.lowercase()
-            if (r.contains("mali-g71") || r.contains("mali-t8") || r.contains("adreno (tm) 5")) {
+        return try {
+            if (!context.packageManager.hasSystemFeature(
+                    PackageManager.FEATURE_VULKAN_HARDWARE_VERSION,
+                    0x00401000
+                )
+            ) {
                 return false
             }
+            // Conservative driver blacklist on Android 9/10 legacy GPUs (Spec 01 §2.2)
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
+                val r = gpuRenderer.lowercase()
+                if (r.contains("mali-g71") || r.contains("mali-t8") || r.contains("adreno (tm) 5")) {
+                    return false
+                }
+            }
+            true
+        } catch (_: Throwable) {
+            false
         }
-        return true
     }
 
     private data class GlesProbeResult(
@@ -106,14 +117,41 @@ object DeviceCapabilityProbe {
     )
 
     private fun probeGlesCapabilities(): GlesProbeResult {
+        val fallback = GlesProbeResult(3, 0, false, 4096, "unknown")
+        val resultRef = AtomicReference(fallback)
+        val probeThread = Thread(
+            {
+                runCatching {
+                    resultRef.set(probeGlesCapabilitiesInternal(fallback))
+                }
+            },
+            "AetherGlesProbe"
+        )
+        return try {
+            probeThread.start()
+            probeThread.join(1500L)
+            resultRef.get()
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
+    /**
+     * Runs strictly on a dedicated background thread and NEVER calls EGL14.eglTerminate()
+     * on EGL_DEFAULT_DISPLAY, which is shared process-wide with Android's HWUI RenderThread.
+     */
+    private fun probeGlesCapabilitiesInternal(fallback: GlesProbeResult): GlesProbeResult {
         val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         if (display == EGL14.EGL_NO_DISPLAY) {
-            return GlesProbeResult(3, 0, false, 4096, "unknown")
+            return fallback
         }
         val vers = IntArray(2)
         if (!EGL14.eglInitialize(display, vers, 0, vers, 1)) {
-            return GlesProbeResult(3, 0, false, 4096, "unknown")
+            return fallback
         }
+
+        var ctx = EGL14.EGL_NO_CONTEXT
+        var surf = EGL14.EGL_NO_SURFACE
         try {
             val cfgAttribs = intArrayOf(
                 EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT
@@ -127,16 +165,19 @@ object DeviceCapabilityProbe {
             val configs = arrayOfNulls<EGLConfig>(1)
             val numCfg = IntArray(1)
             if (!EGL14.eglChooseConfig(display, cfgAttribs, 0, configs, 0, 1, numCfg, 0) || numCfg[0] < 1) {
-                return GlesProbeResult(3, 0, false, 4096, "unknown")
+                return fallback
             }
             val ctxAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
-            val ctx = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
+            ctx = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
             val pbufAttribs = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
-            val surf = EGL14.eglCreatePbufferSurface(display, configs[0], pbufAttribs, 0)
+            surf = EGL14.eglCreatePbufferSurface(display, configs[0], pbufAttribs, 0)
             if (ctx == EGL14.EGL_NO_CONTEXT || surf == EGL14.EGL_NO_SURFACE) {
-                return GlesProbeResult(3, 0, false, 4096, "unknown")
+                return fallback
             }
-            EGL14.eglMakeCurrent(display, surf, surf, ctx)
+            if (!EGL14.eglMakeCurrent(display, surf, surf, ctx)) {
+                return fallback
+            }
+
             val major = IntArray(1)
             val minor = IntArray(1)
             val maxTex = IntArray(1)
@@ -147,10 +188,6 @@ object DeviceCapabilityProbe {
             val renderer = GLES30.glGetString(GLES30.GL_RENDERER) ?: "unknown"
             val hasFp16 = exts.contains("GL_EXT_color_buffer_float") || exts.contains("GL_EXT_color_buffer_half_float")
 
-            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            EGL14.eglDestroySurface(display, surf)
-            EGL14.eglDestroyContext(display, ctx)
-
             return GlesProbeResult(
                 major = major[0].coerceAtLeast(3),
                 minor = minor[0].coerceAtLeast(0),
@@ -159,7 +196,19 @@ object DeviceCapabilityProbe {
                 renderer = renderer,
             )
         } finally {
-            EGL14.eglTerminate(display)
+            EGL14.eglMakeCurrent(
+                display,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_CONTEXT
+            )
+            if (surf != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(display, surf)
+            }
+            if (ctx != EGL14.EGL_NO_CONTEXT) {
+                EGL14.eglDestroyContext(display, ctx)
+            }
+            EGL14.eglReleaseThread()
         }
     }
 }

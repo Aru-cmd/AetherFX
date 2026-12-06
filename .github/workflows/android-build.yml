@@ -70,8 +70,10 @@ jobs:
             --platform 28 \
             -o ../android/core-bridge/src/main/jniLibs \
             build --release -p aether-engine-ffi
-          # Verify 16KB page alignment on arm64-v8a Rust .so (ADR-007)
+          # Verify 16KB page alignment & DT_SONAME on arm64-v8a Rust .so (ADR-007 / Android Bionic)
           readelf -l ../android/core-bridge/src/main/jniLibs/arm64-v8a/libaether_engine_ffi.so | grep -E "LOAD|Align"
+          readelf -d ../android/core-bridge/src/main/jniLibs/arm64-v8a/libaether_engine_ffi.so | grep -F "(SONAME)" | grep -F "[libaether_engine_ffi.so]"
+          readelf -d ../android/core-bridge/src/main/jniLibs/armeabi-v7a/libaether_engine_ffi.so | grep -F "(SONAME)" | grep -F "[libaether_engine_ffi.so]"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -84,6 +86,25 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           export ANDROID_NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
           gradle :app:assembleDebug --stacktrace
+
+      - name: Verify APK ELF DT_NEEDED (no slashes) & ABI filters
+        working-directory: android
+        run: |
+          APK_PATH=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          echo "Inspecting APK: $APK_PATH"
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -p "$APK_PATH" "lib/${abi}/libaether_jni.so" > "/tmp/libaether_jni_${abi}.so"
+            echo "=== DT_NEEDED (${abi}) ==="
+            readelf -d "/tmp/libaether_jni_${abi}.so" | grep -F "(NEEDED)"
+            if readelf -d "/tmp/libaether_jni_${abi}.so" | grep -F "(NEEDED)" | grep -F "/"; then
+              echo "ERROR: Absolute/relative path found in DT_NEEDED for ${abi}!"
+              exit 1
+            fi
+          done
+          if unzip -l "$APK_PATH" | grep -E "lib/x86"; then
+            echo "ERROR: Unexpected x86/x86_64 native libs packaged in APK!"
+            exit 1
+          fi
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

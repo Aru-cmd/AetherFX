@@ -4,6 +4,7 @@
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
     <application
+        android:name=".AetherApp"
         android:allowBackup="true"
         android:label="AetherFX"
         android:supportsRtl="true"
@@ -16,5 +17,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:process=":crash" />
     </application>
 </manifest>
