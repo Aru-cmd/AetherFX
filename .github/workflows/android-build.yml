@@ -44,8 +44,9 @@ jobs:
             "ndk;${NDK_VERSION}" \
             "cmake;${CMAKE_VERSION}"
 
-      - name: Cache Prebuilt FFmpeg + x264 + Google Oboe (NDK r27, API 28+)
-        uses: actions/cache@v4
+      - name: Restore Prebuilt FFmpeg + x264 + Google Oboe Cache (NDK r27, API 28+)
+        id: prebuilt-cache
+        uses: actions/cache/restore@v4
         with:
           path: third_party/prebuilt
           key: prebuilt-ffmpeg-oboe-ndk27-v1-${{ hashFiles('scripts/build_ffmpeg_android.sh') }}
@@ -60,6 +61,13 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           export ANDROID_NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
           bash scripts/build_ffmpeg_android.sh
+
+      - name: Save Prebuilt FFmpeg + x264 + Google Oboe Cache
+        if: steps.prebuilt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: third_party/prebuilt
+          key: prebuilt-ffmpeg-oboe-ndk27-v1-${{ hashFiles('scripts/build_ffmpeg_android.sh') }}
 
       - name: Setup Rust & Android targets
         uses: dtolnay/rust-toolchain@stable

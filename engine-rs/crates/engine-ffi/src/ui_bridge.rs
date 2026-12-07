@@ -631,7 +631,10 @@ impl AetherEngine {
     pub fn reset_project(&self, width: i32, height: i32, fps_num: i32, fps_den: i32) -> i64 {
         let w = width.clamp(16, 4096) as u32;
         let h = height.clamp(16, 4096) as u32;
-        let fps = Rational::new(fps_num.clamp(1, 240) as u32, fps_den.max(1) as u32);
+        let fps = Rational {
+            num: i64::from(fps_num.clamp(1, 240)),
+            den: i64::from(fps_den.max(1)),
+        };
         self.core.audio_store.clear_all();
         self.core
             .mutate(|ctrl| {
