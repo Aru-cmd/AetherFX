@@ -6,8 +6,9 @@ use std::sync::{Arc, OnceLock};
 use aether_audio_dsp::mix_composition_audio_lock_free;
 use aether_core_types::{CapabilityFlags, TimeUs};
 use aether_render_plan::{
-    build_project_plan, build_smoke_test_plan, collect_active_video_requests, ActiveVideoRequest,
-    RenderCommand, RenderPlanSlice, ShaderCatalogSlice, ShaderSourceEntry,
+    build_project_plan, build_smoke_test_plan, collect_active_video_requests,
+    collect_video_window_requests, ActiveVideoRequest, RenderCommand, RenderPlanSlice,
+    ShaderCatalogSlice, ShaderSourceEntry,
 };
 
 use crate::core::EngineCore;
@@ -173,6 +174,40 @@ pub unsafe extern "C" fn engine_collect_active_video_requests(
         std::slice::from_raw_parts_mut(out_ptr, out_cap)
     };
     collect_active_video_requests(&snap.project, comp, TimeUs(time_us), slice)
+}
+
+/// Queries active and prewarming (`playhead ± window_radius_us`) video layers lock-free.
+///
+/// # Safety
+/// `handle` must be valid (or null), and `out_ptr` must be valid for `out_cap` elements when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn engine_collect_video_window_requests(
+    handle: *const EngineHandle,
+    time_us: i64,
+    window_radius_us: i64,
+    out_ptr: *mut ActiveVideoRequest,
+    out_cap: usize,
+) -> usize {
+    if handle.is_null() {
+        return 0;
+    }
+    let engine = &*handle;
+    let snap = engine.core.snapshot.load();
+    let Some(comp) = snap.project.root_composition() else {
+        return 0;
+    };
+    let slice = if out_ptr.is_null() || out_cap == 0 {
+        &mut []
+    } else {
+        std::slice::from_raw_parts_mut(out_ptr, out_cap)
+    };
+    collect_video_window_requests(
+        &snap.project,
+        comp,
+        TimeUs(time_us),
+        window_radius_us,
+        slice,
+    )
 }
 
 /// Renders stereo interleaved `f32` PCM (`num_frames * 2` floats) lock-free for Oboe or Export.
@@ -607,5 +642,67 @@ mod tests {
         assert_eq!(tl.fps_num, 60);
         assert!(!tl.magnetic_primary_track);
         assert_eq!(tl.layers.len(), 1);
+    }
+
+    #[test]
+    fn s07_reverse_layer_and_video_window_prewarm_ffi_roundtrip() {
+        let ui = AetherEngine::new();
+        let comp_id = ui.get_root_comp_id();
+        let raw_handle = ui.create_render_handle() as usize as *mut EngineHandle;
+
+        let imported = ui
+            .import_media_layer(MediaImportSpec {
+                comp_id: comp_id.clone(),
+                uri: "content://media/video/77".to_owned(),
+                display_name: "action_4k.mp4".to_owned(),
+                kind: "video".to_owned(),
+                track_index: 0,
+                in_point_us: 2_000_000,
+                duration_us: 4_000_000,
+                width: 3840,
+                height: 2160,
+                color_space: 0,
+                transfer_func: 0,
+                has_audio: false,
+                rotation_deg: 0,
+            })
+            .unwrap();
+
+        ui.dispatch_command(UiEditCommand::SetLayerReversed {
+            comp_id,
+            layer_id: imported.layer_id.clone(),
+            reversed: true,
+        })
+        .unwrap();
+
+        let insp = ui
+            .get_layer_inspector(imported.layer_id.clone(), 2_500_000)
+            .unwrap();
+        assert!(insp.reversed);
+        assert_eq!(insp.layer_kind, "video");
+        assert_eq!(insp.asset_key56, Some(imported.asset_key56));
+        assert_eq!(insp.source_width, 3840);
+        assert_eq!(insp.source_height, 2160);
+
+        unsafe {
+            let mut reqs = [ActiveVideoRequest::default(); 4];
+            // At t = 1.0s (1.0s before clip in_point at 2.0s), window ±2.5s should emit PREWARM reversed
+            let n = engine_collect_video_window_requests(
+                raw_handle,
+                1_000_000,
+                2_500_000,
+                reqs.as_mut_ptr(),
+                reqs.len(),
+            );
+            assert_eq!(n, 1);
+            assert_eq!(reqs[0].is_prewarm, 1);
+            assert_eq!(reqs[0].is_reversed, 1);
+            assert_eq!(reqs[0].media_time_us, 3_999_999);
+            engine_destroy(raw_handle);
+        }
+
+        ui.undo().unwrap();
+        let insp_after_undo = ui.get_layer_inspector(imported.layer_id, 2_500_000).unwrap();
+        assert!(!insp_after_undo.reversed);
     }
 }

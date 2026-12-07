@@ -4,13 +4,13 @@
 #include <android/bitmap.h>
 #include <android/log.h>
 #include <android/native_window_jni.h>
+#include <fcntl.h>
 #include <media/NdkMediaFormat.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cstring>
-#include <unordered_set>
 
 #ifndef GL_TEXTURE_EXTERNAL_OES
 #define GL_TEXTURE_EXTERNAL_OES 0x8D65
@@ -32,6 +32,7 @@ struct MediaJniCache {
 
     jclass provider_cls = nullptr;
     jmethodID provider_open_fd = nullptr;
+    jmethodID provider_open_fd_proxy = nullptr;
     jmethodID provider_decode_bitmap = nullptr;
     bool ready = false;
 };
@@ -77,24 +78,27 @@ bool init_media_manager_jni_cache(JNIEnv* env) {
     env->DeleteLocalRef(local_prov);
 
     g_jni.provider_open_fd = env->GetMethodID(g_jni.provider_cls, "openAssetFd", "(J)I");
+    g_jni.provider_open_fd_proxy = env->GetMethodID(g_jni.provider_cls, "openAssetFd", "(JZ)I");
     g_jni.provider_decode_bitmap = env->GetMethodID(
         g_jni.provider_cls, "decodeImageBitmap", "(JI)Landroid/graphics/Bitmap;"
     );
 
     g_jni.ready = g_jni.oes_ctor && g_jni.oes_get_surface && g_jni.oes_consume_pending &&
                   g_jni.oes_await_and_update && g_jni.oes_release && g_jni.provider_open_fd &&
-                  g_jni.provider_decode_bitmap;
+                  g_jni.provider_open_fd_proxy && g_jni.provider_decode_bitmap;
     return g_jni.ready;
 }
 
 AndroidMediaManager::AndroidMediaManager(
     JavaVM* jvm,
     jobject asset_provider_global_ref,
-    uint32_t max_hw_slots
+    uint32_t max_hw_slots,
+    bool prefer_proxy
 )
     : jvm_(jvm),
       provider_global_(asset_provider_global_ref),
-      max_hw_slots_(std::clamp(max_hw_slots, 1u, 6u)) {}
+      prefer_proxy_(prefer_proxy),
+      pool_scheduler_(std::clamp(max_hw_slots, 1u, 12u), 6u) {}
 
 AndroidMediaManager::~AndroidMediaManager() {
     release_gl_resources();
@@ -107,7 +111,17 @@ AndroidMediaManager::~AndroidMediaManager() {
 }
 
 void AndroidMediaManager::set_max_hw_slots(uint32_t max_hw_slots) noexcept {
-    max_hw_slots_ = std::clamp(max_hw_slots, 1u, 6u);
+    pool_scheduler_.set_hw_capacity(std::clamp(max_hw_slots, 1u, 12u));
+}
+
+void AndroidMediaManager::invalidate_asset(uint64_t asset_key56) noexcept {
+    pool_scheduler_.invalidate_asset(asset_key56);
+}
+
+void AndroidMediaManager::bind_override_path(uint64_t asset_key56, std::string local_path) {
+    const uint64_t masked = asset_key56 & 0x00FFFFFFFFFFFFFFULL;
+    override_paths_[masked] = std::move(local_path);
+    pool_scheduler_.invalidate_asset(masked);
 }
 
 JNIEnv* AndroidMediaManager::get_jni_env() {
@@ -125,18 +139,33 @@ JNIEnv* AndroidMediaManager::get_jni_env() {
     return nullptr;
 }
 
-int AndroidMediaManager::open_asset_fd_jni(uint64_t asset_key56) {
+int AndroidMediaManager::open_asset_fd_jni(uint64_t asset_key56, bool use_proxy) {
     if (!g_jni.ready || !provider_global_) return -1;
     JNIEnv* env = get_jni_env();
     if (!env) return -1;
     const jint fd = env->CallIntMethod(
-        provider_global_, g_jni.provider_open_fd, static_cast<jlong>(asset_key56)
+        provider_global_,
+        g_jni.provider_open_fd_proxy,
+        static_cast<jlong>(asset_key56),
+        use_proxy ? JNI_TRUE : JNI_FALSE
     );
     if (env->ExceptionCheck()) {
-        clear_jni_exception(env, "openAssetFd");
+        clear_jni_exception(env, "openAssetFd(JZ)");
         return -1;
     }
     return static_cast<int>(fd);
+}
+
+int AndroidMediaManager::open_source_fd(uint64_t asset_key56, bool use_proxy) {
+    const uint64_t masked = asset_key56 & 0x00FFFFFFFFFFFFFFULL;
+    const auto it = override_paths_.find(masked);
+    if (it != override_paths_.end() && !it->second.empty()) {
+        const int fd = ::open(it->second.c_str(), O_RDONLY);
+        if (fd >= 0) {
+            return fd;
+        }
+    }
+    return open_asset_fd_jni(masked, use_proxy);
 }
 
 bool AndroidMediaManager::upload_asset_rgba(
@@ -218,21 +247,12 @@ bool AndroidMediaManager::ensure_image_asset_loaded(uint64_t asset_key56, int ma
     return ok;
 }
 
-uint32_t AndroidMediaManager::count_active_hw_slots() const {
-    uint32_t count = 0;
-    for (const auto& [k, slot] : video_slots_) {
-        (void)k;
-        if (slot && slot->using_hw_oes) ++count;
-    }
-    return count;
-}
-
 bool AndroidMediaManager::open_hw_decoder(VideoSlot& slot, uint64_t asset_key56) {
     if (!g_jni.ready) return false;
     JNIEnv* env = get_jni_env();
     if (!env) return false;
 
-    const int fd = open_asset_fd_jni(asset_key56);
+    const int fd = open_source_fd(asset_key56, prefer_proxy_);
     if (fd < 0) return false;
 
     struct stat64 st {};
@@ -322,15 +342,20 @@ bool AndroidMediaManager::open_hw_decoder(VideoSlot& slot, uint64_t asset_key56)
     slot.asset_key56 = asset_key56;
     slot.last_pts_us = -1;
     slot.input_eos = false;
-    MM_LOGI("Opened Zero-Copy AMediaCodec OES decoder for asset=%llu (%s)",
-            static_cast<unsigned long long>(asset_key56), mime_copy.c_str());
+    MM_LOGI(
+        "Opened Zero-Copy AMediaCodec OES decoder for asset=%llu (%s, proxy=%d)",
+        static_cast<unsigned long long>(asset_key56),
+        mime_copy.c_str(),
+        prefer_proxy_ ? 1 : 0
+    );
     return true;
 }
 
 bool AndroidMediaManager::open_sw_decoder(VideoSlot& slot, uint64_t asset_key56) {
-    const int fd = open_asset_fd_jni(asset_key56);
+    const int fd = open_source_fd(asset_key56, prefer_proxy_);
     if (fd < 0) return false;
-    if (!slot.sw_decoder.open_fd(fd, 1280)) {
+    const uint32_t max_edge = prefer_proxy_ ? 1280u : 2160u;
+    if (!slot.sw_decoder.open_fd(fd, max_edge)) {
         return false;
     }
 
@@ -347,8 +372,11 @@ bool AndroidMediaManager::open_sw_decoder(VideoSlot& slot, uint64_t asset_key56)
     slot.using_hw_oes = false;
     slot.asset_key56 = asset_key56;
     slot.last_pts_us = -1;
-    MM_LOGI("Opened FFmpeg SW video decoder fallback for asset=%llu",
-            static_cast<unsigned long long>(asset_key56));
+    MM_LOGI(
+        "Opened FFmpeg SW video decoder fallback for asset=%llu (proxy=%d)",
+        static_cast<unsigned long long>(asset_key56),
+        prefer_proxy_ ? 1 : 0
+    );
     return true;
 }
 
@@ -374,7 +402,6 @@ void AndroidMediaManager::advance_hw_slot(VideoSlot& slot, int64_t target_time_u
         slot.last_pts_us = -1;
         slot.input_eos = false;
     } else if (slot.valid_frame && clamped <= slot.last_pts_us + 16'000) {
-        // Already displaying the right frame
         return;
     }
 
@@ -487,46 +514,52 @@ void AndroidMediaManager::prepare_video_frames(
     size_t count,
     bool exact_frame
 ) {
-    std::unordered_set<uint64_t> active_layers;
-    active_layers.reserve(count);
-    for (size_t i = 0; i < count; ++i) {
-        active_layers.insert(reqs[i].layer_key56 & 0x00FFFFFFFFFFFFFFULL);
-    }
+    const auto schedule = pool_scheduler_.schedule(reqs, count);
 
-    // Release inactive layer decoders so Tier-1 hardware codec slots stay free
-    for (auto it = video_slots_.begin(); it != video_slots_.end();) {
-        if (active_layers.find(it->first) == active_layers.end()) {
+    // 1. Evict slots that left the playhead ±2.5s Active Window first so HW slots are freed.
+    for (uint64_t evicted_key : schedule.evicted_layers) {
+        auto it = video_slots_.find(evicted_key);
+        if (it != video_slots_.end()) {
             destroy_video_slot(*it->second);
-            it = video_slots_.erase(it);
-        } else {
-            ++it;
+            video_slots_.erase(it);
         }
     }
 
-    for (size_t i = 0; i < count; ++i) {
-        const uint64_t layer_key = reqs[i].layer_key56 & 0x00FFFFFFFFFFFFFFULL;
-        const uint64_t asset_key = reqs[i].asset_key56 & 0x00FFFFFFFFFFFFFFULL;
-
-        auto it = video_slots_.find(layer_key);
-        if (it == video_slots_.end() || it->second->asset_key56 != asset_key) {
+    // 2. Execute demotions, reopens, and decodes (demotions appear first in `slot_plans`).
+    for (const auto& plan : schedule.slot_plans) {
+        auto it = video_slots_.find(plan.layer_key56);
+        if (plan.reopen_required || it == video_slots_.end()) {
             if (it != video_slots_.end()) {
                 destroy_video_slot(*it->second);
                 video_slots_.erase(it);
             }
             auto slot = std::make_unique<VideoSlot>();
-            const bool allow_hw = count_active_hw_slots() < max_hw_slots_;
-            if (!open_video_slot(*slot, asset_key, allow_hw)) {
+            const bool allow_hw = (plan.desired_backend == aether::hal::DecoderBackendKind::HardwareOes);
+            if (!open_video_slot(*slot, plan.asset_key56, allow_hw)) {
+                pool_scheduler_.notify_open_result(
+                    plan.layer_key56, aether::hal::DecoderBackendKind::None
+                );
                 continue;
             }
-            it = video_slots_.emplace(layer_key, std::move(slot)).first;
+            const auto actual_backend = slot->using_hw_oes
+                                            ? aether::hal::DecoderBackendKind::HardwareOes
+                                            : aether::hal::DecoderBackendKind::SoftwareGl2D;
+            pool_scheduler_.notify_open_result(plan.layer_key56, actual_backend);
+            it = video_slots_.emplace(plan.layer_key56, std::move(slot)).first;
+        }
+
+        if (!plan.should_decode_now) {
+            continue;
         }
 
         VideoSlot& slot = *it->second;
+        const bool is_prewarm = (plan.state == aether::hal::ClipDecodeState::Prewarming);
         if (slot.using_hw_oes) {
-            advance_hw_slot(slot, reqs[i].media_time_us, exact_frame);
+            advance_hw_slot(slot, plan.media_time_us, exact_frame && !is_prewarm);
         } else {
-            advance_sw_slot(slot, reqs[i].media_time_us);
+            advance_sw_slot(slot, plan.media_time_us);
         }
+        pool_scheduler_.notify_decoded(plan.layer_key56, plan.media_time_us);
     }
 }
 
@@ -581,6 +614,7 @@ void AndroidMediaManager::release_gl_resources() {
         }
     }
     video_slots_.clear();
+    pool_scheduler_.reset();
 
     for (auto& [k, tid] : asset_textures_) {
         (void)k;

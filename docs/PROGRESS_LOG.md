@@ -21,3 +21,4 @@
 - **[2026-12-07 16:28]** Gate `M1.1` (Edit 2 video + 1 gambar + 1 musik + keyframe Bezier + 3 FX + export MP4 sukses) → **`done`**
 - **[2026-12-07 16:28]** Gate `M1.2` (Preview dan Export MP4 100% WYSIWYG secara visual) → **`done`**
 - **[2026-12-07 16:28]** Gate `M1.3` (A/V sync drift < 30ms pada klip berdurasi 3 menit) → **`done`**
+- **[2026-12-07 17:50]** Sprint `S07` (Active Window LRU Decoder Pool & Smart Proxy 540p) → **`done`** — Active Window LRU Decoder Pool (playhead +-2.5s + SW fallback), WebP Filmstrip Cache, and 540p All-Intra Smart Proxy + Reverse playback

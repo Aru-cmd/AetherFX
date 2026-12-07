@@ -99,4 +99,36 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+/// Callback invoked during background All-Intra proxy transcode. Return `false` to cancel.
+using ProxyProgressFn = bool (*)(int progress_pct, void* user_data);
+
+/// Transcodes a video stream from `owned_fd` into a fast-seek All-Intra (`-g 1`) MP4 proxy
+/// with upright orientation baked in and short edge capped to `target_short_edge` (default 540p).
+/// Takes ownership of `owned_fd` and closes it upon completion or cancellation.
+bool generate_all_intra_proxy_fd(
+    int owned_fd,
+    const std::string& output_mp4_path,
+    uint32_t target_short_edge = 540,
+    uint32_t crf = 23,
+    const std::atomic<bool>* cancel_flag = nullptr,
+    ProxyProgressFn progress_cb = nullptr,
+    void* progress_user_data = nullptr
+);
+
+struct ThumbnailStripResult {
+    bool ok = false;
+    uint32_t thumb_width = 0;
+    uint32_t thumb_height = 0;
+    uint32_t frame_count = 0;
+    std::vector<uint8_t> rgba_frames;
+};
+
+/// Extracts up to `max_frames` evenly-spaced upright RGBA8 filmstrip thumbnails (`target_height` px)
+/// from `owned_fd` for Timeline strip caching (spec_03 §7.1). Takes ownership of `owned_fd`.
+ThumbnailStripResult extract_video_thumbnails_fd(
+    int owned_fd,
+    uint32_t max_frames = 8,
+    uint32_t target_height = 90
+);
+
 }  // namespace aether::hal

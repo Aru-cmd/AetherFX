@@ -221,7 +221,9 @@ pub struct ActiveVideoRequest {
     pub media_time_us: i64,
     pub color_space: u8,
     pub transfer_func: u8,
-    pub _pad: [u8; 6],
+    pub is_prewarm: u8,
+    pub is_reversed: u8,
+    pub _pad: [u8; 4],
 }
 
 impl RenderPlan {

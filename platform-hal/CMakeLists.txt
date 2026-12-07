@@ -15,6 +15,7 @@ target_include_directories(aether_render_hal PUBLIC
 )
 
 add_library(aether_media_hal STATIC
+    media_hal/decoder_pool.cpp
     media_hal/ffmpeg_media.cpp
 )
 target_include_directories(aether_media_hal PUBLIC
@@ -80,6 +81,10 @@ if(AETHER_BUILD_HOST_TESTS AND NOT ANDROID_NDK)
     add_executable(test_hal_contract tests/test_hal_contract.cpp)
     target_link_libraries(test_hal_contract PRIVATE aether_render_hal aether_audio_hal)
     add_test(NAME hal_contract COMMAND test_hal_contract)
+
+    add_executable(test_decoder_pool tests/test_decoder_pool.cpp)
+    target_link_libraries(test_decoder_pool PRIVATE aether_media_hal)
+    add_test(NAME decoder_pool COMMAND test_decoder_pool)
 
     if(FFMPEG_FOUND)
         add_executable(test_ffmpeg_export tests/test_ffmpeg_export.cpp)

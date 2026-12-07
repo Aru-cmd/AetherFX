@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -12,10 +14,12 @@ import kotlin.math.roundToInt
 /**
  * Scoped-Storage-safe (API 28–35) media resolver called from C++ MediaHAL & ExportRunner.
  * Every call to [openAssetFd] opens a fresh independent OS file description (zero shared lseek races).
+ * Supports transparent preview proxy routing while Export forces full-resolution original URIs (spec_03 §7.2).
  */
 class MediaAssetProvider(private val appContext: Context) {
 
     private val urisByKey = ConcurrentHashMap<Long, Uri>()
+    private val proxyFilesByKey = ConcurrentHashMap<Long, File>()
 
     fun bindUri(assetKey56: Long, uri: Uri) {
         urisByKey[assetKey56] = uri
@@ -23,12 +27,46 @@ class MediaAssetProvider(private val appContext: Context) {
 
     fun getUri(assetKey56: Long): Uri? = urisByKey[assetKey56]
 
-    fun clear() {
-        urisByKey.clear()
+    fun bindProxyFile(assetKey56: Long, proxyFile: File) {
+        if (proxyFile.isFile && proxyFile.length() > 0L) {
+            proxyFilesByKey[assetKey56] = proxyFile
+        }
     }
 
-    /** Called via JNI from C++ MediaHAL / ExportRunner; caller owns and must close the returned fd. */
-    fun openAssetFd(assetKey56: Long): Int {
+    fun clearProxyFile(assetKey56: Long) {
+        proxyFilesByKey.remove(assetKey56)
+    }
+
+    fun hasProxy(assetKey56: Long): Boolean {
+        val f = proxyFilesByKey[assetKey56] ?: return false
+        return f.isFile && f.length() > 0L
+    }
+
+    fun getProxyFile(assetKey56: Long): File? = proxyFilesByKey[assetKey56]?.takeIf { it.isFile && it.length() > 0L }
+
+    fun clear() {
+        urisByKey.clear()
+        proxyFilesByKey.clear()
+    }
+
+    /** Opens original source URI fd (used by Audio decode and Export). */
+    fun openAssetFd(assetKey56: Long): Int = openAssetFd(assetKey56, false)
+
+    /**
+     * Called via JNI from C++ MediaHAL / ExportRunner; caller owns and must close the returned fd.
+     * When [preferProxy] is true (Preview), routes to the cached 540p All-Intra proxy if ready.
+     */
+    fun openAssetFd(assetKey56: Long, preferProxy: Boolean): Int {
+        if (preferProxy) {
+            val proxy = proxyFilesByKey[assetKey56]
+            if (proxy != null && proxy.isFile && proxy.length() > 0L) {
+                try {
+                    return ParcelFileDescriptor.open(proxy, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
+                } catch (e: Throwable) {
+                    Log.w(TAG, "Proxy open failed for key=$assetKey56, falling back to original URI", e)
+                }
+            }
+        }
         val uri = urisByKey[assetKey56] ?: return -1
         return try {
             appContext.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: -1

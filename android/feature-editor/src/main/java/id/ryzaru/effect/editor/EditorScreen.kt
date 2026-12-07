@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.ryzaru.effect.bridge.EngineSession
+import id.ryzaru.effect.bridge.ProxyState
 import id.ryzaru.effect.bridge.uniffi.RgbaDto
 import id.ryzaru.effect.bridge.uniffi.UiEditCommand
 import id.ryzaru.effect.editor.home.SectionLabel
@@ -111,6 +112,8 @@ fun EditorScreen(
 
     val stateVersion by session.stateVersion.collectAsState()
     val exportState by ExportController.state.collectAsState()
+    val filmstripRevision by session.filmstripCache.revision.collectAsState()
+    val proxyStatuses by session.proxyManager.statuses.collectAsState()
     val rootCompId = remember(session, stateVersion) { session.uiEngine.getRootCompId() }
     val effectCatalog = remember(session) { session.uiEngine.listEffectCatalog() }
     val openedVersion = remember(projectId) { stateVersion }
@@ -645,6 +648,46 @@ fun EditorScreen(
 
         HorizontalDivider(color = StudioColors.BorderSubtle, thickness = 1.dp)
 
+        // 1b. Non-blocking Smart Proxy 540p All-Intra background strip (spec_03 §7.2)
+        val activeProxyJobs = remember(proxyStatuses) {
+            proxyStatuses.values.filter {
+                it.state == ProxyState.GENERATING || it.state == ProxyState.QUEUED
+            }
+        }
+        if (activeProxyJobs.isNotEmpty()) {
+            val currentProxy = activeProxyJobs.firstOrNull { it.state == ProxyState.GENERATING }
+                ?: activeProxyJobs.first()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .background(StudioColors.BgElevated)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "SMART PROXY 540P ALL-INTRA · ${currentProxy.progressPct}% (${activeProxyJobs.size} pending)",
+                    color = StudioColors.AccentBlue,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                StudioIconButton(
+                    icon = StudioIcons.Close,
+                    contentDescription = "Cancel Proxy Generation",
+                    tint = StudioColors.TextSecondary,
+                    size = 22.dp,
+                    iconSize = 13.dp,
+                    onClick = { session.proxyManager.cancelAll() },
+                )
+            }
+            HorizontalDivider(color = StudioColors.BorderSubtle, thickness = 1.dp)
+        }
+
         // 2. Live Foreground Export Progress / Status Strip
         when (val st = exportState) {
             is ExportJobState.Running -> {
@@ -926,6 +969,8 @@ fun EditorScreen(
             timeline = timeline,
             playheadUs = playheadUs,
             selectedLayerId = selectedLayerId,
+            filmstripRevision = filmstripRevision,
+            filmstripLookup = { assetKey -> session.filmstripCache.getStrip(assetKey) },
             onScrubPlayhead = { tUs ->
                 if (isPlaying) {
                     isPlaying = false
@@ -960,6 +1005,7 @@ fun EditorScreen(
                 selectedInspector = selectedInspector!!,
                 activeTab = activeToolTab!!,
                 effectCatalog = effectCatalog,
+                proxyStatuses = proxyStatuses,
                 activeEasing = activeEasing,
                 onSelectEasing = { activeEasing = it },
                 onClosePanel = { activeToolTab = null },

@@ -32,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.ryzaru.effect.bridge.EngineSession
+import id.ryzaru.effect.bridge.ProxyAssetStatus
+import id.ryzaru.effect.bridge.ProxyState
 import id.ryzaru.effect.bridge.uniffi.EffectCatalogEntryDto
 import id.ryzaru.effect.bridge.uniffi.KeyframeSummaryDto
 import id.ryzaru.effect.bridge.uniffi.LayerInspectorReadModel
@@ -75,6 +77,7 @@ fun QuickInspector(
     selectedInspector: LayerInspectorReadModel,
     activeTab: InspectorTab,
     effectCatalog: List<EffectCatalogEntryDto>,
+    proxyStatuses: Map<Long, ProxyAssetStatus>,
     activeEasing: QuickEasingPreset,
     onSelectEasing: (QuickEasingPreset) -> Unit,
     onClosePanel: () -> Unit,
@@ -659,6 +662,59 @@ fun QuickInspector(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                         )
+                    }
+
+                    if (selectedInspector.layerKind == "video") {
+                        val assetKey = selectedInspector.assetKey56
+                        val proxyStatus = assetKey?.let { proxyStatuses[it] }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StudioChip(
+                                label = if (selectedInspector.reversed) "Reversed" else "Reverse",
+                                selected = selectedInspector.reversed,
+                                onClick = {
+                                    val nextReversed = !selectedInspector.reversed
+                                    runCatching {
+                                        session.uiEngine.dispatchCommand(
+                                            UiEditCommand.SetLayerReversed(
+                                                compId = timeline.compId,
+                                                layerId = selectedInspector.layerId,
+                                                reversed = nextReversed,
+                                            )
+                                        )
+                                    }
+                                    if (nextReversed && assetKey != null) {
+                                        session.requestSmartProxy(assetKey)
+                                    }
+                                },
+                            )
+
+                            if (assetKey != null) {
+                                when (proxyStatus?.state) {
+                                    ProxyState.READY -> {
+                                        StudioBadge(text = "540P PROXY READY", active = true)
+                                    }
+                                    ProxyState.QUEUED, ProxyState.GENERATING -> {
+                                        StudioBadge(
+                                            text = "PROXY ${proxyStatus.progressPct}%",
+                                            active = true,
+                                        )
+                                    }
+                                    else -> {
+                                        StudioChip(
+                                            label = "Build 540p Proxy",
+                                            selected = false,
+                                            onClick = { session.requestSmartProxy(assetKey) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

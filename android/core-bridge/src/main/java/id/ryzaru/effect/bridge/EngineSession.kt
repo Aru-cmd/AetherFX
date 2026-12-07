@@ -42,6 +42,30 @@ class EngineSession(appContext: Context) : AutoCloseable {
     @Volatile
     private var nativePtr: Long
 
+    @Volatile
+    private var currentTier: Int = 1
+
+    val filmstripCache: FilmstripCacheManager = FilmstripCacheManager(
+        context = context,
+        assetProvider = assetProvider,
+        scope = ioScope,
+        extractNative = { fd, maxFrames, targetHeight ->
+            nativeExtractThumbnailsFd(fd, maxFrames, targetHeight)
+        },
+    )
+
+    val proxyManager: SmartProxyManager = SmartProxyManager(
+        context = context,
+        assetProvider = assetProvider,
+        scope = ioScope,
+        transcodeNative = { fd, outputPath, shortEdge, crf, cb ->
+            nativeGenerateProxyFd(fd, outputPath, shortEdge, crf, cb)
+        },
+        onProxyReady = { assetKey56 ->
+            invalidateAssetDecoder(assetKey56)
+        },
+    )
+
     init {
         val sharedRenderHandle = uiEngine.createRenderHandle()
         nativePtr = nativeCreate(sharedRenderHandle, assetProvider)
@@ -55,7 +79,7 @@ class EngineSession(appContext: Context) : AutoCloseable {
 
     fun applyCapabilities(caps: DeviceCapabilities): Int {
         check(nativePtr != 0L) { "EngineSession already closed" }
-        return nativeSetCapabilities(
+        val tier = nativeSetCapabilities(
             nativePtr,
             caps.glesMajor,
             caps.glesMinor,
@@ -67,6 +91,19 @@ class EngineSession(appContext: Context) : AutoCloseable {
             caps.totalRamMb,
             caps.forceUnlockOverride,
         )
+        currentTier = tier
+        return tier
+    }
+
+    fun invalidateAssetDecoder(assetKey56: Long) {
+        val ptr = nativePtr
+        if (ptr != 0L) {
+            nativeInvalidateAssetDecoder(ptr, assetKey56)
+        }
+    }
+
+    fun requestSmartProxy(assetKey56: Long) {
+        proxyManager.enqueueProxy(assetKey56)
     }
 
     fun attachSurface(surface: Surface, width: Int, height: Int) {
@@ -232,6 +269,14 @@ class EngineSession(appContext: Context) : AutoCloseable {
                     )
                     assetProvider.bindUri(imported.assetKey56, uri)
 
+                    if (effectiveKind == "video") {
+                        val hasCachedProxy = proxyManager.restoreIfCached(imported.assetKey56)
+                        if (!hasCachedProxy && SmartProxyManager.shouldAutoProxy(width, height, currentTier)) {
+                            proxyManager.enqueueProxy(imported.assetKey56)
+                        }
+                        filmstripCache.requestStrip(imported.assetKey56)
+                    }
+
                     if (hasAudio) {
                         val decodeHandle = uiEngine.createRenderHandle()
                         ioScope.launch {
@@ -270,6 +315,7 @@ class EngineSession(appContext: Context) : AutoCloseable {
             setPlaying(false)
             nativeClearMediaResources(ptr)
         }
+        proxyManager.clearStatuses()
         assetProvider.clear()
         uiEngine.createProject(name, width, height, fps, 1, bgColor, magneticPrimaryTrack)
         seekTo(0L)
@@ -283,15 +329,33 @@ class EngineSession(appContext: Context) : AutoCloseable {
                 val ptr = nativePtr
                 check(ptr != 0L) { "EngineSession already closed" }
                 setPlaying(false)
+                proxyManager.clearStatuses()
                 nativeClearMediaResources(ptr)
                 assetProvider.clear()
 
                 uiEngine.loadProjectAefxJson(aefxJson)
 
+                val rootCompId = uiEngine.getRootCompId()
+                val reversedAssetKeys = runCatching {
+                    uiEngine.getTimelineSnapshot(rootCompId).layers
+                        .filter { it.reversed }
+                        .mapNotNull { it.assetKey56 }
+                        .toSet()
+                }.getOrDefault(emptySet())
+
                 val assets = uiEngine.listProjectAssets()
                 for (asset in assets) {
                     val uri = runCatching { Uri.parse(asset.uri) }.getOrNull() ?: continue
                     assetProvider.bindUri(asset.assetKey56, uri)
+                    if (asset.kind == "video") {
+                        val cachedProxy = proxyManager.restoreIfCached(asset.assetKey56)
+                        val needsProxy = reversedAssetKeys.contains(asset.assetKey56) ||
+                            SmartProxyManager.shouldAutoProxy(asset.width, asset.height, currentTier)
+                        if (!cachedProxy && needsProxy) {
+                            proxyManager.enqueueProxy(asset.assetKey56)
+                        }
+                        filmstripCache.requestStrip(asset.assetKey56)
+                    }
                     if (asset.kind == "image") {
                         val bmp = assetProvider.decodeImageBitmap(asset.assetKey56, maxImageEdge)
                         if (bmp != null) {
@@ -357,6 +421,8 @@ class EngineSession(appContext: Context) : AutoCloseable {
         val ptr = nativePtr
         if (ptr != 0L) {
             nativePtr = 0L
+            proxyManager.cancelAll()
+            filmstripCache.clearMemory()
             ioScope.cancel()
             uiEngine.clearStateListeners()
             nativeDestroy(ptr)
@@ -402,6 +468,19 @@ class EngineSession(appContext: Context) : AutoCloseable {
         ownedFd: Int,
     ): Boolean
     private external fun nativeClearMediaResources(ptr: Long)
+    private external fun nativeInvalidateAssetDecoder(ptr: Long, assetKey56: Long)
+    private external fun nativeGenerateProxyFd(
+        ownedFd: Int,
+        outputPath: String,
+        targetShortEdge: Int,
+        crf: Int,
+        callback: ProxyProgressCallback?,
+    ): Boolean
+    private external fun nativeExtractThumbnailsFd(
+        ownedFd: Int,
+        maxFrames: Int,
+        targetHeight: Int,
+    ): ByteArray?
 
     companion object {
         private const val TAG = "AetherSession"

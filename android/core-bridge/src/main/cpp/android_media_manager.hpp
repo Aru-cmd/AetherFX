@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine_ffi.h"
+#include "hal/decoder_pool.hpp"
 #include "hal/ffmpeg_media.hpp"
 #include "hal/gles3_executor.hpp"
 
@@ -11,22 +12,38 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace aether::android {
 
-/// Owns GL_TEXTURE_2D image assets & per-layer video decoders (Zero-Copy AMediaCodec OES
-/// with automatic FFmpeg SoftwareVideoDecoder fallback) on a single owning EGL thread.
+/// Owns GL_TEXTURE_2D image assets & per-layer video decoders driven by the Active Window
+/// (`playhead ± 2.5s`) LRU `DecoderPoolScheduler` (Zero-Copy AMediaCodec OES with automatic
+/// orientation-safe FFmpeg SoftwareVideoDecoder fallback) on a single owning EGL thread.
 class AndroidMediaManager final : public aether::hal::IExternalResourceProvider {
 public:
-    AndroidMediaManager(JavaVM* jvm, jobject asset_provider_global_ref, uint32_t max_hw_slots);
+    AndroidMediaManager(
+        JavaVM* jvm,
+        jobject asset_provider_global_ref,
+        uint32_t max_hw_slots,
+        bool prefer_proxy = true
+    );
     ~AndroidMediaManager() override;
 
     AndroidMediaManager(const AndroidMediaManager&) = delete;
     AndroidMediaManager& operator=(const AndroidMediaManager&) = delete;
 
     void set_max_hw_slots(uint32_t max_hw_slots) noexcept;
+
+    /// Marks any active/prewarmed decoder bound to `asset_key56` for clean reopen (e.g. proxy ready).
+    void invalidate_asset(uint64_t asset_key56) noexcept;
+
+    /// Binds a local file path override for `asset_key56` (used by Export for high-bitrate reverse intra cache).
+    void bind_override_path(uint64_t asset_key56, std::string local_path);
+
+    /// Opens an independent POSIX fd for `asset_key56` (respecting override paths or `prefer_proxy`).
+    int open_source_fd(uint64_t asset_key56, bool use_proxy);
 
     /// Uploads premultiplied RGBA8 pixels for an image asset on the owning EGL thread.
     bool upload_asset_rgba(
@@ -40,7 +57,7 @@ public:
     /// Decodes an image asset on demand via MediaAssetProvider.decodeImageBitmap (used by Export).
     bool ensure_image_asset_loaded(uint64_t asset_key56, int max_edge);
 
-    /// Prepares all active video layers prior to `Gles3Executor::execute`.
+    /// Schedules evictions, prewarming, and frame decodes prior to `Gles3Executor::execute`.
     void prepare_video_frames(
         const ActiveVideoRequest* reqs,
         size_t count,
@@ -85,19 +102,20 @@ private:
     };
 
     JNIEnv* get_jni_env();
-    int open_asset_fd_jni(uint64_t asset_key56);
+    int open_asset_fd_jni(uint64_t asset_key56, bool use_proxy);
     bool open_video_slot(VideoSlot& slot, uint64_t asset_key56, bool allow_hw);
     bool open_hw_decoder(VideoSlot& slot, uint64_t asset_key56);
     bool open_sw_decoder(VideoSlot& slot, uint64_t asset_key56);
     void advance_hw_slot(VideoSlot& slot, int64_t target_time_us, bool exact_frame);
     void advance_sw_slot(VideoSlot& slot, int64_t target_time_us);
     void destroy_video_slot(VideoSlot& slot);
-    uint32_t count_active_hw_slots() const;
 
     JavaVM* jvm_ = nullptr;
     jobject provider_global_ = nullptr;
-    uint32_t max_hw_slots_ = 2;
+    bool prefer_proxy_ = true;
+    aether::hal::DecoderPoolScheduler pool_scheduler_;
 
+    std::unordered_map<uint64_t, std::string> override_paths_;
     std::unordered_map<uint64_t, GLuint> asset_textures_;
     std::unordered_map<uint64_t, std::unique_ptr<VideoSlot>> video_slots_;
 };

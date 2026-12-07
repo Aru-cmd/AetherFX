@@ -466,8 +466,12 @@ struct SoftwareVideoDecoder::Impl {
     AVPacket* pkt = nullptr;
     AVFrame* frame = nullptr;
     int video_stream_idx = -1;
+    int32_t rotation_deg = 0;
+    uint32_t scaled_w = 0;
+    uint32_t scaled_h = 0;
     uint32_t out_w = 0;
     uint32_t out_h = 0;
+    std::vector<uint8_t> pre_rot_rgba;
     int64_t last_pts_us = -1;
     bool open = false;
 #endif
@@ -495,8 +499,12 @@ void SoftwareVideoDecoder::close() {
     if (impl_->ctx) avcodec_free_context(&impl_->ctx);
     impl_->input.close();
     impl_->video_stream_idx = -1;
+    impl_->rotation_deg = 0;
+    impl_->scaled_w = 0;
+    impl_->scaled_h = 0;
     impl_->out_w = 0;
     impl_->out_h = 0;
+    impl_->pre_rot_rgba.clear();
     impl_->last_pts_us = -1;
     impl_->open = false;
 #endif
@@ -538,14 +546,25 @@ bool SoftwareVideoDecoder::open_fd(int owned_fd, uint32_t max_long_edge) {
 
     const uint32_t src_w = std::max(impl_->ctx->width, 2);
     const uint32_t src_h = std::max(impl_->ctx->height, 2);
+    impl_->rotation_deg =
+        read_stream_rotation_deg(impl_->input.fmt_ctx->streams[impl_->video_stream_idx]);
     const uint32_t long_edge = std::max(src_w, src_h);
     if (max_long_edge > 0 && long_edge > max_long_edge) {
         const double scale = static_cast<double>(max_long_edge) / static_cast<double>(long_edge);
-        impl_->out_w = std::max<uint32_t>(2u, static_cast<uint32_t>(std::lround(src_w * scale)) & ~1u);
-        impl_->out_h = std::max<uint32_t>(2u, static_cast<uint32_t>(std::lround(src_h * scale)) & ~1u);
+        impl_->scaled_w =
+            std::max<uint32_t>(2u, static_cast<uint32_t>(std::lround(src_w * scale)) & ~1u);
+        impl_->scaled_h =
+            std::max<uint32_t>(2u, static_cast<uint32_t>(std::lround(src_h * scale)) & ~1u);
     } else {
-        impl_->out_w = src_w;
-        impl_->out_h = src_h;
+        impl_->scaled_w = src_w;
+        impl_->scaled_h = src_h;
+    }
+    if (impl_->rotation_deg == 90 || impl_->rotation_deg == 270) {
+        impl_->out_w = impl_->scaled_h;
+        impl_->out_h = impl_->scaled_w;
+    } else {
+        impl_->out_w = impl_->scaled_w;
+        impl_->out_h = impl_->scaled_h;
     }
 
     impl_->open = true;
@@ -632,8 +651,8 @@ bool SoftwareVideoDecoder::decode_to_time(
                 impl_->frame->width,
                 impl_->frame->height,
                 static_cast<AVPixelFormat>(impl_->frame->format),
-                static_cast<int>(impl_->out_w),
-                static_cast<int>(impl_->out_h),
+                static_cast<int>(impl_->scaled_w),
+                static_cast<int>(impl_->scaled_h),
                 AV_PIX_FMT_RGBA,
                 SWS_BILINEAR,
                 nullptr,
@@ -642,18 +661,57 @@ bool SoftwareVideoDecoder::decode_to_time(
             );
             if (!impl_->sws) break;
 
-            out_rgba.resize(static_cast<size_t>(impl_->out_w) * impl_->out_h * 4);
-            uint8_t* dst_slices[1] = {out_rgba.data()};
-            int dst_strides[1] = {static_cast<int>(impl_->out_w * 4)};
-            sws_scale(
-                impl_->sws,
-                impl_->frame->data,
-                impl_->frame->linesize,
-                0,
-                impl_->frame->height,
-                dst_slices,
-                dst_strides
-            );
+            if (impl_->rotation_deg == 0) {
+                out_rgba.resize(static_cast<size_t>(impl_->out_w) * impl_->out_h * 4);
+                uint8_t* dst_slices[1] = {out_rgba.data()};
+                int dst_strides[1] = {static_cast<int>(impl_->out_w * 4)};
+                sws_scale(
+                    impl_->sws,
+                    impl_->frame->data,
+                    impl_->frame->linesize,
+                    0,
+                    impl_->frame->height,
+                    dst_slices,
+                    dst_strides
+                );
+            } else {
+                const uint32_t sw = impl_->scaled_w;
+                const uint32_t sh = impl_->scaled_h;
+                impl_->pre_rot_rgba.resize(static_cast<size_t>(sw) * sh * 4);
+                uint8_t* dst_slices[1] = {impl_->pre_rot_rgba.data()};
+                int dst_strides[1] = {static_cast<int>(sw * 4)};
+                sws_scale(
+                    impl_->sws,
+                    impl_->frame->data,
+                    impl_->frame->linesize,
+                    0,
+                    impl_->frame->height,
+                    dst_slices,
+                    dst_strides
+                );
+                out_rgba.resize(static_cast<size_t>(impl_->out_w) * impl_->out_h * 4);
+                const uint8_t* src = impl_->pre_rot_rgba.data();
+                uint8_t* dst = out_rgba.data();
+                for (uint32_t y = 0; y < sh; ++y) {
+                    for (uint32_t x = 0; x < sw; ++x) {
+                        uint32_t dx = x;
+                        uint32_t dy = y;
+                        if (impl_->rotation_deg == 90) {
+                            dx = sh - 1u - y;
+                            dy = x;
+                        } else if (impl_->rotation_deg == 180) {
+                            dx = sw - 1u - x;
+                            dy = sh - 1u - y;
+                        } else if (impl_->rotation_deg == 270) {
+                            dx = y;
+                            dy = sw - 1u - x;
+                        }
+                        const size_t si = (static_cast<size_t>(y) * sw + x) * 4u;
+                        const size_t di = (static_cast<size_t>(dy) * impl_->out_w + dx) * 4u;
+                        std::memcpy(dst + di, src + si, 4u);
+                    }
+                }
+            }
             // Guarantee opaque alpha = 255 for video frames
             for (size_t i = 3; i < out_rgba.size(); i += 4) {
                 out_rgba[i] = 255;
@@ -1045,6 +1103,542 @@ bool SoftwareMp4Exporter::finish() {
 void SoftwareMp4Exporter::abort() {
 #ifdef AETHER_HAS_FFMPEG
     impl_->cleanup();
+#endif
+}
+
+// ============================================================================
+// Sprint 07: Smart Proxy 540p All-Intra (-g 1) Transcoder & Filmstrip Extractor
+// ============================================================================
+
+#ifdef AETHER_HAS_FFMPEG
+namespace {
+void rotate_rgba_upright(
+    const uint8_t* src,
+    uint32_t sw,
+    uint32_t sh,
+    int32_t rotation_deg,
+    uint8_t* dst,
+    uint32_t dw,
+    uint32_t dh
+) {
+    (void)dh;
+    if (rotation_deg == 0) {
+        std::memcpy(dst, src, static_cast<size_t>(sw) * sh * 4u);
+        return;
+    }
+    for (uint32_t y = 0; y < sh; ++y) {
+        for (uint32_t x = 0; x < sw; ++x) {
+            uint32_t dx = x;
+            uint32_t dy = y;
+            if (rotation_deg == 90) {
+                dx = sh - 1u - y;
+                dy = x;
+            } else if (rotation_deg == 180) {
+                dx = sw - 1u - x;
+                dy = sh - 1u - y;
+            } else if (rotation_deg == 270) {
+                dx = y;
+                dy = sw - 1u - x;
+            }
+            const size_t si = (static_cast<size_t>(y) * sw + x) * 4u;
+            const size_t di = (static_cast<size_t>(dy) * dw + dx) * 4u;
+            std::memcpy(dst + di, src + si, 4u);
+        }
+    }
+}
+}  // namespace
+#endif
+
+bool generate_all_intra_proxy_fd(
+    int owned_fd,
+    const std::string& output_mp4_path,
+    uint32_t target_short_edge,
+    uint32_t crf,
+    const std::atomic<bool>* cancel_flag,
+    ProxyProgressFn progress_cb,
+    void* progress_user_data
+) {
+#ifdef AETHER_HAS_FFMPEG
+    ScopedAvInput input;
+    if (!input.open(owned_fd)) {
+        return false;
+    }
+
+    const AVCodec* dec = nullptr;
+    const int v_idx = av_find_best_stream(input.fmt_ctx, AVMEDIA_TYPE_VIDEO, -1, -1, &dec, 0);
+    if (v_idx < 0 || !dec) {
+        return false;
+    }
+    const AVStream* in_vst = input.fmt_ctx->streams[v_idx];
+    const int32_t rot_deg = read_stream_rotation_deg(in_vst);
+    const int64_t dur_us = std::max<int64_t>(stream_duration_us(input.fmt_ctx, in_vst), 1'000'000LL);
+
+    AVCodecContext* dec_ctx = avcodec_alloc_context3(dec);
+    if (!dec_ctx) return false;
+    if (avcodec_parameters_to_context(dec_ctx, in_vst->codecpar) < 0) {
+        avcodec_free_context(&dec_ctx);
+        return false;
+    }
+    dec_ctx->thread_count = 2;
+    if (avcodec_open2(dec_ctx, dec, nullptr) < 0) {
+        avcodec_free_context(&dec_ctx);
+        return false;
+    }
+
+    const uint32_t coded_w = std::max<uint32_t>(static_cast<uint32_t>(std::max(dec_ctx->width, 16)), 16u);
+    const uint32_t coded_h = std::max<uint32_t>(static_cast<uint32_t>(std::max(dec_ctx->height, 16)), 16u);
+    const uint32_t disp_w = (rot_deg == 90 || rot_deg == 270) ? coded_h : coded_w;
+    const uint32_t disp_h = (rot_deg == 90 || rot_deg == 270) ? coded_w : coded_h;
+
+    const uint32_t short_edge = std::min(disp_w, disp_h);
+    const uint32_t capped_short = std::clamp(target_short_edge, 144u, 2160u);
+    double scale = 1.0;
+    if (short_edge > capped_short) {
+        scale = static_cast<double>(capped_short) / static_cast<double>(short_edge);
+    }
+
+    const uint32_t scaled_coded_w =
+        std::max<uint32_t>(16u, static_cast<uint32_t>(std::lround(coded_w * scale)) & ~1u);
+    const uint32_t scaled_coded_h =
+        std::max<uint32_t>(16u, static_cast<uint32_t>(std::lround(coded_h * scale)) & ~1u);
+    const uint32_t out_w = (rot_deg == 90 || rot_deg == 270) ? scaled_coded_h : scaled_coded_w;
+    const uint32_t out_h = (rot_deg == 90 || rot_deg == 270) ? scaled_coded_w : scaled_coded_h;
+
+    AVFormatContext* out_fmt = nullptr;
+    AVStream* out_vst = nullptr;
+    AVCodecContext* enc_ctx = nullptr;
+    SwsContext* sws_to_rgba = nullptr;
+    SwsContext* sws_to_yuv = nullptr;
+    AVPacket* in_pkt = av_packet_alloc();
+    AVPacket* out_pkt = av_packet_alloc();
+    AVFrame* dec_frame = av_frame_alloc();
+    AVFrame* enc_frame = av_frame_alloc();
+
+    bool ok = false;
+    bool cancelled = false;
+
+    do {
+        if (!in_pkt || !out_pkt || !dec_frame || !enc_frame) break;
+        if (avformat_alloc_output_context2(&out_fmt, nullptr, "mp4", output_mp4_path.c_str()) < 0 ||
+            !out_fmt) {
+            break;
+        }
+
+        const AVCodec* vcodec = avcodec_find_encoder_by_name("libx264");
+        if (!vcodec) vcodec = avcodec_find_encoder(AV_CODEC_ID_H264);
+        if (!vcodec) vcodec = avcodec_find_encoder(AV_CODEC_ID_MPEG4);
+        if (!vcodec) break;
+
+        out_vst = avformat_new_stream(out_fmt, nullptr);
+        enc_ctx = avcodec_alloc_context3(vcodec);
+        if (!out_vst || !enc_ctx) break;
+
+        enc_ctx->width = static_cast<int>(out_w);
+        enc_ctx->height = static_cast<int>(out_h);
+        enc_ctx->pix_fmt = AV_PIX_FMT_YUV420P;
+        // Millisecond timebase is valid across both libx264 and MPEG4 fallback (max 65535).
+        enc_ctx->time_base = AVRational{1, 1000};
+        enc_ctx->gop_size = 1;       // 100% All-Intra (-g 1) for instant O(1) reverse/scrubbing
+        enc_ctx->keyint_min = 1;
+        enc_ctx->max_b_frames = 0;
+        enc_ctx->thread_count = 2;
+
+        if (std::strcmp(vcodec->name, "libx264") == 0) {
+            const std::string crf_str = std::to_string(std::clamp(crf, 12u, 32u));
+            av_opt_set(enc_ctx->priv_data, "preset", "ultrafast", 0);
+            av_opt_set(enc_ctx->priv_data, "tune", "fastdecode", 0);
+            av_opt_set(enc_ctx->priv_data, "crf", crf_str.c_str(), 0);
+        } else {
+            enc_ctx->bit_rate = static_cast<int64_t>(out_w) * out_h * 12;
+        }
+        if (out_fmt->oformat->flags & AVFMT_GLOBALHEADER) {
+            enc_ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+        }
+
+        if (avcodec_open2(enc_ctx, vcodec, nullptr) < 0) break;
+        if (avcodec_parameters_from_context(out_vst->codecpar, enc_ctx) < 0) break;
+        out_vst->time_base = enc_ctx->time_base;
+
+        if (!(out_fmt->oformat->flags & AVFMT_NOFILE)) {
+            if (avio_open(&out_fmt->pb, output_mp4_path.c_str(), AVIO_FLAG_WRITE) < 0) break;
+        }
+        AVDictionary* mux_opts = nullptr;
+        av_dict_set(&mux_opts, "movflags", "+faststart", 0);
+        const int hdr_rc = avformat_write_header(out_fmt, &mux_opts);
+        av_dict_free(&mux_opts);
+        if (hdr_rc < 0) break;
+
+        enc_frame->format = AV_PIX_FMT_YUV420P;
+        enc_frame->width = static_cast<int>(out_w);
+        enc_frame->height = static_cast<int>(out_h);
+        if (av_frame_get_buffer(enc_frame, 32) < 0) break;
+
+        std::vector<uint8_t> pre_rot_rgba;
+        std::vector<uint8_t> upright_rgba;
+        if (rot_deg != 0) {
+            pre_rot_rgba.resize(static_cast<size_t>(scaled_coded_w) * scaled_coded_h * 4u);
+            upright_rgba.resize(static_cast<size_t>(out_w) * out_h * 4u);
+            sws_to_yuv = sws_getContext(
+                static_cast<int>(out_w),
+                static_cast<int>(out_h),
+                AV_PIX_FMT_RGBA,
+                static_cast<int>(out_w),
+                static_cast<int>(out_h),
+                AV_PIX_FMT_YUV420P,
+                SWS_FAST_BILINEAR,
+                nullptr,
+                nullptr,
+                nullptr
+            );
+            if (!sws_to_yuv) break;
+        }
+
+        auto drain_enc = [&]() -> bool {
+            while (true) {
+                const int r = avcodec_receive_packet(enc_ctx, out_pkt);
+                if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
+                if (r < 0) return false;
+                av_packet_rescale_ts(out_pkt, enc_ctx->time_base, out_vst->time_base);
+                out_pkt->stream_index = out_vst->index;
+                const int wr = av_interleaved_write_frame(out_fmt, out_pkt);
+                av_packet_unref(out_pkt);
+                if (wr < 0) return false;
+            }
+        };
+
+        int64_t last_pts_ms = -1;
+        int last_reported_pct = -1;
+        uint32_t encoded_frames = 0;
+
+        auto process_decoded = [&]() -> bool {
+            while (true) {
+                const int r = avcodec_receive_frame(dec_ctx, dec_frame);
+                if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
+                if (r < 0) return false;
+
+                if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) {
+                    cancelled = true;
+                    return false;
+                }
+
+                if (av_frame_make_writable(enc_frame) < 0) return false;
+
+                if (rot_deg == 0) {
+                    sws_to_yuv = sws_getCachedContext(
+                        sws_to_yuv,
+                        dec_frame->width,
+                        dec_frame->height,
+                        static_cast<AVPixelFormat>(dec_frame->format),
+                        static_cast<int>(out_w),
+                        static_cast<int>(out_h),
+                        AV_PIX_FMT_YUV420P,
+                        SWS_FAST_BILINEAR,
+                        nullptr,
+                        nullptr,
+                        nullptr
+                    );
+                    if (!sws_to_yuv) return false;
+                    sws_scale(
+                        sws_to_yuv,
+                        dec_frame->data,
+                        dec_frame->linesize,
+                        0,
+                        dec_frame->height,
+                        enc_frame->data,
+                        enc_frame->linesize
+                    );
+                } else {
+                    sws_to_rgba = sws_getCachedContext(
+                        sws_to_rgba,
+                        dec_frame->width,
+                        dec_frame->height,
+                        static_cast<AVPixelFormat>(dec_frame->format),
+                        static_cast<int>(scaled_coded_w),
+                        static_cast<int>(scaled_coded_h),
+                        AV_PIX_FMT_RGBA,
+                        SWS_FAST_BILINEAR,
+                        nullptr,
+                        nullptr,
+                        nullptr
+                    );
+                    if (!sws_to_rgba) return false;
+                    uint8_t* rgba_slices[1] = {pre_rot_rgba.data()};
+                    int rgba_strides[1] = {static_cast<int>(scaled_coded_w * 4u)};
+                    sws_scale(
+                        sws_to_rgba,
+                        dec_frame->data,
+                        dec_frame->linesize,
+                        0,
+                        dec_frame->height,
+                        rgba_slices,
+                        rgba_strides
+                    );
+                    rotate_rgba_upright(
+                        pre_rot_rgba.data(),
+                        scaled_coded_w,
+                        scaled_coded_h,
+                        rot_deg,
+                        upright_rgba.data(),
+                        out_w,
+                        out_h
+                    );
+                    const uint8_t* up_slices[1] = {upright_rgba.data()};
+                    int up_strides[1] = {static_cast<int>(out_w * 4u)};
+                    sws_scale(
+                        sws_to_yuv,
+                        up_slices,
+                        up_strides,
+                        0,
+                        static_cast<int>(out_h),
+                        enc_frame->data,
+                        enc_frame->linesize
+                    );
+                }
+
+                const int64_t raw_pts =
+                    dec_frame->best_effort_timestamp != AV_NOPTS_VALUE
+                        ? dec_frame->best_effort_timestamp
+                        : dec_frame->pts;
+                int64_t pts_ms = last_pts_ms + 33;
+                if (raw_pts != AV_NOPTS_VALUE) {
+                    pts_ms = av_rescale_q(raw_pts, in_vst->time_base, AVRational{1, 1000});
+                }
+                if (pts_ms <= last_pts_ms) {
+                    pts_ms = last_pts_ms + 1;
+                }
+                last_pts_ms = pts_ms;
+                enc_frame->pts = pts_ms;
+                enc_frame->pict_type = AV_PICTURE_TYPE_I;
+
+                if (avcodec_send_frame(enc_ctx, enc_frame) < 0) return false;
+                if (!drain_enc()) return false;
+                ++encoded_frames;
+
+                if (progress_cb) {
+                    const int pct = static_cast<int>(
+                        std::clamp<int64_t>((pts_ms * 1000LL * 99LL) / dur_us, 0, 99)
+                    );
+                    if (pct != last_reported_pct) {
+                        last_reported_pct = pct;
+                        if (!progress_cb(pct, progress_user_data)) {
+                            cancelled = true;
+                            return false;
+                        }
+                    }
+                }
+            }
+        };
+
+        bool loop_ok = true;
+        while (av_read_frame(input.fmt_ctx, in_pkt) >= 0) {
+            if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) {
+                cancelled = true;
+                av_packet_unref(in_pkt);
+                break;
+            }
+            if (in_pkt->stream_index == v_idx) {
+                if (avcodec_send_packet(dec_ctx, in_pkt) >= 0) {
+                    if (!process_decoded()) {
+                        av_packet_unref(in_pkt);
+                        loop_ok = false;
+                        break;
+                    }
+                }
+            }
+            av_packet_unref(in_pkt);
+        }
+
+        if (loop_ok && !cancelled) {
+            avcodec_send_packet(dec_ctx, nullptr);
+            loop_ok = process_decoded();
+        }
+        if (loop_ok && !cancelled && encoded_frames > 0) {
+            avcodec_send_frame(enc_ctx, nullptr);
+            if (drain_enc() && av_write_trailer(out_fmt) >= 0) {
+                ok = true;
+                if (progress_cb) {
+                    progress_cb(100, progress_user_data);
+                }
+            }
+        }
+    } while (false);
+
+    if (sws_to_rgba) sws_freeContext(sws_to_rgba);
+    if (sws_to_yuv) sws_freeContext(sws_to_yuv);
+    if (enc_frame) av_frame_free(&enc_frame);
+    if (dec_frame) av_frame_free(&dec_frame);
+    if (out_pkt) av_packet_free(&out_pkt);
+    if (in_pkt) av_packet_free(&in_pkt);
+    if (enc_ctx) avcodec_free_context(&enc_ctx);
+    if (out_fmt) {
+        if (!(out_fmt->oformat->flags & AVFMT_NOFILE) && out_fmt->pb) {
+            avio_closep(&out_fmt->pb);
+        }
+        avformat_free_context(out_fmt);
+    }
+    avcodec_free_context(&dec_ctx);
+
+    if (!ok) {
+        std::remove(output_mp4_path.c_str());
+    }
+    return ok;
+#else
+    (void)output_mp4_path;
+    (void)target_short_edge;
+    (void)crf;
+    (void)cancel_flag;
+    (void)progress_cb;
+    (void)progress_user_data;
+    if (owned_fd >= 0) ::close(owned_fd);
+    return false;
+#endif
+}
+
+ThumbnailStripResult extract_video_thumbnails_fd(
+    int owned_fd,
+    uint32_t max_frames,
+    uint32_t target_height
+) {
+    ThumbnailStripResult res{};
+#ifdef AETHER_HAS_FFMPEG
+    ScopedAvInput input;
+    if (!input.open(owned_fd)) {
+        return res;
+    }
+
+    const AVCodec* dec = nullptr;
+    const int v_idx = av_find_best_stream(input.fmt_ctx, AVMEDIA_TYPE_VIDEO, -1, -1, &dec, 0);
+    if (v_idx < 0 || !dec) {
+        return res;
+    }
+    const AVStream* vst = input.fmt_ctx->streams[v_idx];
+    const int32_t rot_deg = read_stream_rotation_deg(vst);
+    const int64_t dur_us = std::max<int64_t>(stream_duration_us(input.fmt_ctx, vst), 100'000LL);
+
+    AVCodecContext* ctx = avcodec_alloc_context3(dec);
+    AVPacket* pkt = av_packet_alloc();
+    AVFrame* frame = av_frame_alloc();
+    SwsContext* sws = nullptr;
+
+    do {
+        if (!ctx || !pkt || !frame) break;
+        if (avcodec_parameters_to_context(ctx, vst->codecpar) < 0) break;
+        ctx->thread_count = 2;
+        if (avcodec_open2(ctx, dec, nullptr) < 0) break;
+
+        const uint32_t coded_w = std::max<uint32_t>(static_cast<uint32_t>(std::max(ctx->width, 2)), 2u);
+        const uint32_t coded_h = std::max<uint32_t>(static_cast<uint32_t>(std::max(ctx->height, 2)), 2u);
+        const uint32_t disp_w = (rot_deg == 90 || rot_deg == 270) ? coded_h : coded_w;
+        const uint32_t disp_h = (rot_deg == 90 || rot_deg == 270) ? coded_w : coded_h;
+
+        const uint32_t th = std::clamp(target_height, 32u, 180u) & ~1u;
+        const double aspect = static_cast<double>(disp_w) / static_cast<double>(std::max(disp_h, 1u));
+        const uint32_t tw =
+            std::clamp<uint32_t>(static_cast<uint32_t>(std::lround(th * aspect)), 48u, 160u) & ~1u;
+
+        const uint32_t scaled_w = (rot_deg == 90 || rot_deg == 270) ? th : tw;
+        const uint32_t scaled_h = (rot_deg == 90 || rot_deg == 270) ? tw : th;
+
+        const uint32_t count = std::clamp(max_frames, 1u, 16u);
+        const size_t frame_bytes = static_cast<size_t>(tw) * th * 4u;
+        res.rgba_frames.reserve(frame_bytes * count);
+
+        std::vector<uint8_t> pre_rot(static_cast<size_t>(scaled_w) * scaled_h * 4u);
+        std::vector<uint8_t> upright(frame_bytes);
+
+        for (uint32_t idx = 0; idx < count; ++idx) {
+            const int64_t target_us =
+                (dur_us * static_cast<int64_t>(idx * 2u + 1u)) / static_cast<int64_t>(count * 2u);
+            const int64_t ts = av_rescale_q(target_us, AVRational{1, 1'000'000}, vst->time_base);
+            av_seek_frame(input.fmt_ctx, v_idx, ts, AVSEEK_FLAG_BACKWARD);
+            avcodec_flush_buffers(ctx);
+
+            bool got = false;
+            int steps = 0;
+            constexpr int kMaxThumbSteps = 60;
+            while (!got && steps < kMaxThumbSteps) {
+                const int r = avcodec_receive_frame(ctx, frame);
+                if (r == AVERROR(EAGAIN)) {
+                    bool sent = false;
+                    int rrc = 0;
+                    while ((rrc = av_read_frame(input.fmt_ctx, pkt)) >= 0) {
+                        if (pkt->stream_index == v_idx) {
+                            avcodec_send_packet(ctx, pkt);
+                            av_packet_unref(pkt);
+                            sent = true;
+                            break;
+                        }
+                        av_packet_unref(pkt);
+                    }
+                    if (!sent) {
+                        if (rrc == AVERROR_EOF) {
+                            avcodec_send_packet(ctx, nullptr);
+                            continue;
+                        }
+                        break;
+                    }
+                    continue;
+                }
+                if (r < 0) break;
+                ++steps;
+
+                sws = sws_getCachedContext(
+                    sws,
+                    frame->width,
+                    frame->height,
+                    static_cast<AVPixelFormat>(frame->format),
+                    static_cast<int>(scaled_w),
+                    static_cast<int>(scaled_h),
+                    AV_PIX_FMT_RGBA,
+                    SWS_FAST_BILINEAR,
+                    nullptr,
+                    nullptr,
+                    nullptr
+                );
+                if (!sws) break;
+
+                uint8_t* dst_slices[1] = {rot_deg == 0 ? upright.data() : pre_rot.data()};
+                int dst_strides[1] = {static_cast<int>(scaled_w * 4u)};
+                sws_scale(
+                    sws,
+                    frame->data,
+                    frame->linesize,
+                    0,
+                    frame->height,
+                    dst_slices,
+                    dst_strides
+                );
+                if (rot_deg != 0) {
+                    rotate_rgba_upright(
+                        pre_rot.data(), scaled_w, scaled_h, rot_deg, upright.data(), tw, th
+                    );
+                }
+                for (size_t b = 3; b < frame_bytes; b += 4) {
+                    upright[b] = 255;
+                }
+                res.rgba_frames.insert(res.rgba_frames.end(), upright.begin(), upright.end());
+                ++res.frame_count;
+                got = true;
+            }
+        }
+
+        if (res.frame_count > 0) {
+            res.ok = true;
+            res.thumb_width = tw;
+            res.thumb_height = th;
+        }
+    } while (false);
+
+    if (sws) sws_freeContext(sws);
+    if (frame) av_frame_free(&frame);
+    if (pkt) av_packet_free(&pkt);
+    if (ctx) avcodec_free_context(&ctx);
+    return res;
+#else
+    (void)max_frames;
+    (void)target_height;
+    if (owned_fd >= 0) ::close(owned_fd);
+    return res;
 #endif
 }
 

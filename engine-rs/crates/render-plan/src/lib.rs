@@ -15,6 +15,9 @@ use glam::{Mat4, Vec3};
 
 const COMP_FBO_SLOT: u32 = 0;
 
+/// Default lookahead/lookbehind prewarm radius (`±2.5s`) for the Active Window LRU Decoder Pool.
+pub const DEFAULT_VIDEO_PREWARM_RADIUS_US: i64 = 2_500_000;
+
 /// Computes backing FBO resolution respecting composition aspect ratio and device tier preview caps.
 pub fn compute_backing_resolution(
     comp_w: u32,
@@ -447,17 +450,33 @@ fn resolve_layer_visual_source(
     }
 }
 
-/// Populates caller-provided slice with active visible video frame requests at `time_us`.
-/// Zero heap allocations; returns total active video layer count.
-pub fn collect_active_video_requests(
+#[derive(Clone, Copy, Default)]
+struct WindowCandidate {
+    is_prewarm: u8,
+    distance_us: i64,
+    layer_idx: usize,
+    request: ActiveVideoRequest,
+}
+
+/// Populates caller-provided slice with active (`is_prewarm = 0`) and prewarming
+/// (`is_prewarm = 1`, within `playhead ± window_radius_us`) video frame requests.
+/// Sorted deterministically: all `ACTIVE` layers first, then closest `PREWARMING` layers.
+/// Zero heap allocations; returns total matched video layers in the window.
+pub fn collect_video_window_requests(
     project: &Project,
     comp: &Composition,
     time_us: TimeUs,
+    window_radius_us: i64,
     out: &mut [ActiveVideoRequest],
 ) -> usize {
-    let mut written = 0usize;
-    for layer in &comp.layers {
-        if !layer.is_active_at(time_us) {
+    const MAX_WINDOW_CANDIDATES: usize = 64;
+    let radius = window_radius_us.max(0);
+    let mut cands = [WindowCandidate::default(); MAX_WINDOW_CANDIDATES];
+    let mut cand_len = 0usize;
+    let mut total_matched = 0usize;
+
+    for (layer_idx, layer) in comp.layers.iter().enumerate() {
+        if !layer.visible {
             continue;
         }
         let LayerSource::Video {
@@ -469,7 +488,27 @@ pub fn collect_active_video_requests(
         else {
             continue;
         };
-        let local_us = layer.comp_to_local_time(time_us).0;
+
+        let (is_prewarm, distance_us, sample_comp_us) =
+            if layer.in_point_us.0 <= time_us.0 && time_us.0 < layer.out_point_us.0 {
+                (0u8, 0i64, time_us.0)
+            } else if radius > 0
+                && time_us.0 < layer.in_point_us.0
+                && layer.in_point_us.0 - time_us.0 <= radius
+            {
+                (1u8, layer.in_point_us.0 - time_us.0, layer.in_point_us.0)
+            } else if radius > 0
+                && time_us.0 >= layer.out_point_us.0
+                && time_us.0 - layer.out_point_us.0 <= radius
+            {
+                let dist = (time_us.0 - layer.out_point_us.0).saturating_add(1);
+                let tail_t = (layer.out_point_us.0 - 1).max(layer.in_point_us.0);
+                (1u8, dist, tail_t)
+            } else {
+                continue;
+            };
+
+        let local_us = layer.comp_to_local_time(TimeUs(sample_comp_us)).0;
         let scaled = (local_us as f64 * speed.max(0.0)).round() as i64;
         let asset = project.assets.get(*asset_id);
         let asset_dur = asset.and_then(|a| a.duration_us).map(|d| d.0);
@@ -485,19 +524,61 @@ pub fn collect_active_video_requests(
             _ => raw_media_us.max(0),
         };
 
-        if written < out.len() {
-            out[written] = ActiveVideoRequest {
-                layer_key56: uuid_to_key56(layer.id),
-                asset_key56: uuid_to_key56(*asset_id),
-                media_time_us: clamped_media_us,
-                color_space: asset.map_or(0, |a| a.color_space as u8),
-                transfer_func: asset.map_or(0, |a| a.transfer_func as u8),
-                _pad: [0; 6],
+        total_matched += 1;
+        if cand_len < MAX_WINDOW_CANDIDATES {
+            cands[cand_len] = WindowCandidate {
+                is_prewarm,
+                distance_us,
+                layer_idx,
+                request: ActiveVideoRequest {
+                    layer_key56: uuid_to_key56(layer.id),
+                    asset_key56: uuid_to_key56(*asset_id),
+                    media_time_us: clamped_media_us,
+                    color_space: asset.map_or(0, |a| a.color_space as u8),
+                    transfer_func: asset.map_or(0, |a| a.transfer_func as u8),
+                    is_prewarm,
+                    is_reversed: u8::from(*reversed),
+                    _pad: [0; 4],
+                },
             };
+            cand_len += 1;
         }
-        written += 1;
     }
-    written
+
+    // Allocation-free insertion sort: ACTIVE (0) before PREWARMING (1), then closest distance first.
+    for i in 1..cand_len {
+        let key = cands[i];
+        let mut j = i;
+        while j > 0 {
+            let prev = cands[j - 1];
+            let prev_ord = (prev.is_prewarm, prev.distance_us, prev.layer_idx);
+            let key_ord = (key.is_prewarm, key.distance_us, key.layer_idx);
+            if prev_ord > key_ord {
+                cands[j] = prev;
+                j -= 1;
+            } else {
+                break;
+            }
+        }
+        cands[j] = key;
+    }
+
+    let copy_len = cand_len.min(out.len());
+    for (dst, cand) in out[..copy_len].iter_mut().zip(&cands[..copy_len]) {
+        *dst = cand.request;
+    }
+    total_matched
+}
+
+/// Populates caller-provided slice with active visible video frame requests at `time_us`.
+/// Zero heap allocations; returns total active video layer count.
+pub fn collect_active_video_requests(
+    project: &Project,
+    comp: &Composition,
+    time_us: TimeUs,
+    out: &mut [ActiveVideoRequest],
+) -> usize {
+    collect_video_window_requests(project, comp, time_us, 0, out)
 }
 
 /// Fase 0 smoke-test planner retained for baseline benchmarks & regression checks.
@@ -736,5 +817,112 @@ mod tests {
             .expect("adjustment effect pass");
         assert_eq!(unpack_resource_id(fx.source_handle), 0);
         assert_ne!(fx.target_fbo, 0);
+    }
+
+    #[test]
+    fn video_window_requests_classify_active_prewarm_idle_and_reversed_priority() {
+        use aether_scene_model::{AssetKind, MediaAsset, VideoColorSpace, VideoTransferFunc};
+        use uuid::Uuid;
+
+        let mut project = Project::new_default("WindowTest", 1080, 1920, Rational::FPS_30);
+        let asset_id = Uuid::new_v4();
+        project.assets.insert(MediaAsset {
+            id: asset_id,
+            uri: "content://video/1".to_owned(),
+            display_name: "clip.mp4".to_owned(),
+            kind: AssetKind::Video,
+            duration_us: Some(TimeUs::from_millis(5_000)),
+            width: Some(1920),
+            height: Some(1080),
+            color_space: VideoColorSpace::Bt709,
+            transfer_func: VideoTransferFunc::Sdr,
+            has_audio: true,
+            rotation_deg: 0,
+        });
+
+        let far_idle = Layer::new(
+            "FarIdle",
+            LayerSource::Video {
+                asset_id,
+                source_in_us: TimeUs::ZERO,
+                speed: 1.0,
+                reversed: false,
+            },
+            0,
+            TimeUs::from_millis(10_000),
+            TimeUs::from_millis(14_000),
+        );
+        let prewarm_rev = Layer::new(
+            "UpcomingRev",
+            LayerSource::Video {
+                asset_id,
+                source_in_us: TimeUs::ZERO,
+                speed: 1.0,
+                reversed: true,
+            },
+            0,
+            TimeUs::from_millis(4_500),
+            TimeUs::from_millis(7_500),
+        );
+        let active_clip = Layer::new(
+            "ActiveNow",
+            LayerSource::Video {
+                asset_id,
+                source_in_us: TimeUs::ZERO,
+                speed: 1.0,
+                reversed: false,
+            },
+            0,
+            TimeUs::from_millis(2_000),
+            TimeUs::from_millis(4_500),
+        );
+        let recent_clip = Layer::new(
+            "RecentPrev",
+            LayerSource::Video {
+                asset_id,
+                source_in_us: TimeUs::ZERO,
+                speed: 1.0,
+                reversed: false,
+            },
+            0,
+            TimeUs::from_millis(0),
+            TimeUs::from_millis(2_000),
+        );
+
+        let active_key = uuid_to_key56(active_clip.id);
+        let upcoming_key = uuid_to_key56(prewarm_rev.id);
+        let recent_key = uuid_to_key56(recent_clip.id);
+
+        let root_id = project.root_comp_id;
+        project
+            .composition_mut(root_id)
+            .unwrap()
+            .layers
+            .extend([far_idle, prewarm_rev, active_clip, recent_clip]);
+
+        let comp = project.root_composition().unwrap();
+        let mut out = [ActiveVideoRequest::default(); 8];
+        // At t = 3.5s: ActiveNow (dist 0), UpcomingRev (dist 1.0s), RecentPrev (dist 1.5s), FarIdle (>2.5s excluded)
+        let n = collect_video_window_requests(
+            &project,
+            comp,
+            TimeUs::from_millis(3_500),
+            DEFAULT_VIDEO_PREWARM_RADIUS_US,
+            &mut out,
+        );
+        assert_eq!(n, 3);
+        assert_eq!(out[0].layer_key56, active_key);
+        assert_eq!(out[0].is_prewarm, 0);
+        assert_eq!(out[0].media_time_us, 1_500_000);
+
+        assert_eq!(out[1].layer_key56, upcoming_key);
+        assert_eq!(out[1].is_prewarm, 1);
+        assert_eq!(out[1].is_reversed, 1);
+        // Reversed clip (duration 3.0s) prewarmed at its in_point -> media_time = 3.0s
+        assert_eq!(out[1].media_time_us, 3_000_000);
+
+        assert_eq!(out[2].layer_key56, recent_key);
+        assert_eq!(out[2].is_prewarm, 1);
+        assert_eq!(out[2].is_reversed, 0);
     }
 }

@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 #ifndef EGL_RECORDABLE_ANDROID
@@ -93,6 +94,37 @@ uint32_t choose_video_bitrate(uint32_t w, uint32_t h, uint32_t fps) {
     return 4'500'000u;
 }
 
+/// Ensures any reversed video clip gets a temporary high-bitrate full-export-res All-Intra (-g 1)
+/// source file during export (spec_03 §7.2), while forward clips stay strictly on original_uri.
+void ensure_export_reverse_intra_caches(
+    AndroidMediaManager& media_mgr,
+    const ActiveVideoRequest* reqs,
+    size_t count,
+    uint32_t export_short_edge,
+    const std::string& base_mp4_path,
+    std::unordered_set<uint64_t>& prepared_assets,
+    std::vector<std::string>& temp_files
+) {
+    for (size_t i = 0; i < count; ++i) {
+        if (reqs[i].is_reversed == 0) continue;
+        const uint64_t akey = reqs[i].asset_key56 & 0x00FFFFFFFFFFFFFFULL;
+        if (!prepared_assets.insert(akey).second) continue;
+
+        const int orig_fd = media_mgr.open_source_fd(akey, false);
+        if (orig_fd < 0) continue;
+
+        const std::string rev_path = base_mp4_path + ".rev_" + std::to_string(akey) + ".mp4";
+        const uint32_t target_edge = std::clamp(export_short_edge, 540u, 2160u);
+        if (aether::hal::generate_all_intra_proxy_fd(orig_fd, rev_path, target_edge, 16u)) {
+            media_mgr.bind_override_path(akey, rev_path);
+            temp_files.push_back(rev_path);
+            EXP_LOGI("Prepared export high-bitrate reverse intra cache: %s", rev_path.c_str());
+        } else {
+            std::remove(rev_path.c_str());
+        }
+    }
+}
+
 HwExportResult try_hardware_export(
     JavaVM* jvm,
     const ExportRequest& req,
@@ -127,6 +159,8 @@ HwExportResult try_hardware_export(
     EGLSurface enc_surface = EGL_NO_SURFACE;
     aether::hal::Gles3Executor executor;
     std::unique_ptr<AndroidMediaManager> media_mgr;
+    std::unordered_set<uint64_t> hw_rev_prepared;
+    std::vector<std::string> hw_rev_temp_files;
 
     auto cleanup = [&]() {
         if (display != EGL_NO_DISPLAY && enc_surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT) {
@@ -136,6 +170,10 @@ HwExportResult try_hardware_export(
             }
         }
         media_mgr.reset();
+        for (const auto& f : hw_rev_temp_files) {
+            std::remove(f.c_str());
+        }
+        hw_rev_temp_files.clear();
         if (display != EGL_NO_DISPLAY) {
             eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             if (enc_surface != EGL_NO_SURFACE) eglDestroySurface(display, enc_surface);
@@ -271,7 +309,8 @@ HwExportResult try_hardware_export(
     const CapabilityFlags caps = engine_get_capabilities(req.engine);
     const uint32_t hw_slots =
         caps.max_hw_decoders > 2 ? static_cast<uint32_t>(caps.max_hw_decoders - 2) : 1u;
-    media_mgr = std::make_unique<AndroidMediaManager>(jvm, provider_ref_for_mgr, hw_slots);
+    // Export ALWAYS disables 540p preview proxies (spec_03 §7.2) so output uses full original quality.
+    media_mgr = std::make_unique<AndroidMediaManager>(jvm, provider_ref_for_mgr, hw_slots, false);
 
     for (uint64_t img_key : req.image_asset_keys) {
         media_mgr->ensure_image_asset_loaded(img_key, 4096);
@@ -434,7 +473,12 @@ HwExportResult try_hardware_export(
         const size_t v_count = engine_collect_active_video_requests(
             req.engine, t_us, video_reqs, 16
         );
-        media_mgr->prepare_video_frames(video_reqs, std::min<size_t>(v_count, 16), true);
+        const size_t clamped_v = std::min<size_t>(v_count, 16);
+        ensure_export_reverse_intra_caches(
+            *media_mgr, video_reqs, clamped_v, std::min(w, h), req.temp_mp4_path,
+            hw_rev_prepared, hw_rev_temp_files
+        );
+        media_mgr->prepare_video_frames(video_reqs, clamped_v, true);
 
         RenderPlanSlice plan = engine_plan_frame(req.engine, t_us, w, h, 1);
         executor.execute(plan, w, h, media_mgr.get());
@@ -535,9 +579,16 @@ std::string run_software_fallback_export(
     aether::hal::SoftwareMp4Exporter exporter;
     std::string err;
 
+    std::unordered_set<uint64_t> sw_rev_prepared;
+    std::vector<std::string> sw_rev_temp_files;
+
     auto cleanup = [&]() {
         if (media_mgr) media_mgr->release_gl_resources();
         media_mgr.reset();
+        for (const auto& f : sw_rev_temp_files) {
+            std::remove(f.c_str());
+        }
+        sw_rev_temp_files.clear();
         executor.shutdown();
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         eglDestroySurface(display, pbuf);
@@ -553,7 +604,8 @@ std::string run_software_fallback_export(
     jobject provider_ref = req.asset_provider_global
                                ? cb.env->NewGlobalRef(req.asset_provider_global)
                                : nullptr;
-    media_mgr = std::make_unique<AndroidMediaManager>(jvm, provider_ref, 1u);
+    // Software export also bypasses 540p preview proxies (spec_03 §7.2)
+    media_mgr = std::make_unique<AndroidMediaManager>(jvm, provider_ref, 1u, false);
     for (uint64_t img_key : req.image_asset_keys) {
         media_mgr->ensure_image_asset_loaded(img_key, 4096);
     }
@@ -583,7 +635,12 @@ std::string run_software_fallback_export(
         const size_t v_count = engine_collect_active_video_requests(
             req.engine, t_us, video_reqs, 16
         );
-        media_mgr->prepare_video_frames(video_reqs, std::min<size_t>(v_count, 16), true);
+        const size_t clamped_v = std::min<size_t>(v_count, 16);
+        ensure_export_reverse_intra_caches(
+            *media_mgr, video_reqs, clamped_v, std::min(w, h), req.temp_mp4_path,
+            sw_rev_prepared, sw_rev_temp_files
+        );
+        media_mgr->prepare_video_frames(video_reqs, clamped_v, true);
 
         RenderPlanSlice plan = engine_plan_frame(req.engine, t_us, w, h, 1);
         executor.execute(plan, 0, 0, media_mgr.get());

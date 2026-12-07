@@ -172,13 +172,15 @@ class ProjectRepository(context: Context) {
     }
 
     fun clearTempCache(): Long {
-        val exportDir = File(appContext.cacheDir, "exports")
-        if (!exportDir.exists()) return 0L
         var freed = 0L
-        exportDir.walkBottomUp().forEach { f ->
-            if (f.isFile) {
-                freed += f.length()
-                f.delete()
+        for (dirName in listOf("exports", "proxies", "filmstrips")) {
+            val dir = File(appContext.cacheDir, dirName)
+            if (!dir.exists()) continue
+            dir.walkBottomUp().forEach { f ->
+                if (f.isFile) {
+                    freed += f.length()
+                    f.delete()
+                }
             }
         }
         return freed

@@ -5,7 +5,7 @@
   "license": "GPL-3.0",
   "architecture": "Hybrid (Rust Core AE-Superset [arc-swap + UniFFI + cbindgen] + Thin C++20 Platform HAL + Kotlin Compose)",
   "active_milestone": "M2",
-  "active_sprint": "S07",
+  "active_sprint": "S08",
   "milestones": [
     {
       "id": "M0",
@@ -138,7 +138,7 @@
         {
           "id": "S07",
           "title": "Active Window LRU Decoder Pool & Smart Proxy 540p",
-          "status": "pending",
+          "status": "done",
           "tasks": [
             "LRU Decoder Pool per DeviceTier + FFmpeg software decoder fallback",
             "Filmstrip thumbnail cache & background Smart Proxy 540p all-intra + Reverse"

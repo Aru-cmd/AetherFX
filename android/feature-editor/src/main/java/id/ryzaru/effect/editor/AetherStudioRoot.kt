@@ -190,9 +190,11 @@ fun AetherStudioRoot(
                 },
                 onClearTempCache = {
                     scope.launch {
+                        session.proxyManager.clearStatuses()
+                        session.filmstripCache.clearMemory()
                         val freed = withContext(Dispatchers.IO) { projectRepo.clearTempCache() }
                         val kb = freed / 1024L
-                        Toast.makeText(context, "Cleared ${kb} KB of temp cache", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Cleared ${kb} KB of cache", Toast.LENGTH_SHORT).show()
                     }
                 },
                 modifier = modifier,

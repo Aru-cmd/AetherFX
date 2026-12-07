@@ -438,4 +438,13 @@ object StudioIcons {
             close()
         }
     }
+
+    val Reverse: ImageVector by lazy {
+        stroked("Reverse") {
+            moveTo(19f, 8.5f); lineTo(5f, 8.5f)
+            moveTo(9f, 4.5f); lineTo(5f, 8.5f); lineTo(9f, 12.5f)
+            moveTo(5f, 15.5f); lineTo(19f, 15.5f)
+            moveTo(15f, 11.5f); lineTo(19f, 15.5f); lineTo(15f, 19.5f)
+        }
+    }
 }

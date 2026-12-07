@@ -777,13 +777,13 @@ private fun SettingsTabContent(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Temporary Export Cache",
+                        text = "Temp, Proxy & Filmstrip Cache",
                         color = StudioColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "Remove scratch files from app cache/exports",
+                        text = "Remove export scratch, 540p proxies, and filmstrip thumbnails",
                         color = StudioColors.TextMuted,
                         fontSize = 10.sp,
                     )

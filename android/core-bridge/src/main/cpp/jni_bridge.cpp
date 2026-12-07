@@ -1,6 +1,7 @@
 #include "android_export_runner.hpp"
 #include "android_media_manager.hpp"
 #include "engine_ffi.h"
+#include "hal/decoder_pool.hpp"
 #include "hal/ffmpeg_media.hpp"
 #include "hal/gles3_executor.hpp"
 #include "hal/oboe_audio_engine.hpp"
@@ -63,6 +64,7 @@ enum class RenderCmdKind : uint8_t {
     SetPlaying,
     RequestRedraw,
     UploadAssetRgba,
+    InvalidateAssetDecoder,
     ClearMediaResources,
     UpdateMaxHwSlots,
     Shutdown,
@@ -260,7 +262,7 @@ struct NativeSession {
             auto fps_window_start = last_frame_tp;
             uint32_t frames_in_window = 0;
             bool should_exit = false;
-            ActiveVideoRequest video_reqs[16]{};
+            ActiveVideoRequest video_reqs[24]{};
 
             while (!should_exit) {
                 std::deque<RenderThreadCmd> batch;
@@ -346,6 +348,13 @@ struct NativeSession {
                             }
                             break;
                         }
+                        case RenderCmdKind::InvalidateAssetDecoder: {
+                            if (media_mgr) {
+                                media_mgr->invalidate_asset(cmd.asset_key56);
+                                needs_redraw = true;
+                            }
+                            break;
+                        }
                         case RenderCmdKind::ClearMediaResources: {
                             if (media_mgr && surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT) {
                                 media_mgr->release_gl_resources();
@@ -409,11 +418,12 @@ struct NativeSession {
                 needs_redraw = false;
 
                 if (media_mgr) {
-                    const size_t v_count = engine_collect_active_video_requests(
-                        engine, playhead_us, video_reqs, 16
+                    // Active Window LRU Decoder Pool (±2.5s prewarm radius per spec_03 §7.1)
+                    const size_t v_count = engine_collect_video_window_requests(
+                        engine, playhead_us, 2'500'000, video_reqs, 24
                     );
                     media_mgr->prepare_video_frames(
-                        video_reqs, std::min<size_t>(v_count, 16), exact_video
+                        video_reqs, std::min<size_t>(v_count, 24), exact_video
                     );
                 }
 
@@ -508,7 +518,7 @@ Java_id_ryzaru_effect_bridge_EngineSession_nativeCreate(
 
     jobject provider_ref = asset_provider ? env->NewGlobalRef(asset_provider) : nullptr;
     session->media_mgr =
-        std::make_unique<aether::android::AndroidMediaManager>(g_jvm, provider_ref, 2u);
+        std::make_unique<aether::android::AndroidMediaManager>(g_jvm, provider_ref, 2u, true);
     session->audio_engine = std::make_unique<aether::hal::OboeAudioEngine>(session->engine);
     session->start_loop();
     LOGI("AetherFX NativeSession created (shared=%d, oboe=%d)",
@@ -548,8 +558,9 @@ Java_id_ryzaru_effect_bridge_EngineSession_nativeSetCapabilities(
     flags.force_unlock_override = force_override ? 1 : 0;
 
     engine_set_capabilities(session->engine, flags);
-    const uint32_t hw_slots =
-        max_hw_decoders > 1 ? static_cast<uint32_t>(std::clamp(max_hw_decoders - 1, 1, 6)) : 1u;
+    const uint32_t hw_slots = aether::hal::compute_hw_decoder_pool_capacity(
+        static_cast<uint32_t>(std::max(max_hw_decoders, 1))
+    );
     session->enqueue(RenderThreadCmd{.kind = RenderCmdKind::UpdateMaxHwSlots, .width = hw_slots});
     session->enqueue(RenderThreadCmd{.kind = RenderCmdKind::RequestRedraw});
     return static_cast<jint>(engine_get_capabilities(session->engine).tier);
@@ -739,6 +750,112 @@ Java_id_ryzaru_effect_bridge_EngineSession_nativeClearMediaResources(JNIEnv*, jo
     SyncAck ack;
     session->enqueue(RenderThreadCmd{.kind = RenderCmdKind::ClearMediaResources, .ack = &ack});
     ack.wait();
+}
+
+JNIEXPORT void JNICALL
+Java_id_ryzaru_effect_bridge_EngineSession_nativeInvalidateAssetDecoder(
+    JNIEnv*, jobject, jlong ptr, jlong asset_key56
+) {
+    auto* session = reinterpret_cast<NativeSession*>(ptr);
+    if (!session) return;
+    session->enqueue(RenderThreadCmd{
+        .kind = RenderCmdKind::InvalidateAssetDecoder,
+        .asset_key56 = static_cast<uint64_t>(asset_key56),
+    });
+}
+
+JNIEXPORT jboolean JNICALL
+Java_id_ryzaru_effect_bridge_EngineSession_nativeGenerateProxyFd(
+    JNIEnv* env,
+    jobject,
+    jint owned_fd,
+    jstring joutput_path,
+    jint target_short_edge,
+    jint crf,
+    jobject jcallback
+) {
+    if (!joutput_path || owned_fd < 0) {
+        if (owned_fd >= 0) ::close(static_cast<int>(owned_fd));
+        return JNI_FALSE;
+    }
+    const char* utf = env->GetStringUTFChars(joutput_path, nullptr);
+    std::string out_path = utf ? utf : "";
+    if (utf) env->ReleaseStringUTFChars(joutput_path, utf);
+    if (out_path.empty()) {
+        ::close(static_cast<int>(owned_fd));
+        return JNI_FALSE;
+    }
+
+    struct ProxyCbState {
+        JNIEnv* env = nullptr;
+        jobject cb = nullptr;
+        jmethodID mid = nullptr;
+    };
+    ProxyCbState cb_state{env, jcallback, nullptr};
+    aether::hal::ProxyProgressFn cb_fn = nullptr;
+    if (jcallback) {
+        jclass cls = env->GetObjectClass(jcallback);
+        if (cls) {
+            cb_state.mid = env->GetMethodID(cls, "onProgress", "(I)Z");
+            env->DeleteLocalRef(cls);
+        }
+        if (cb_state.mid) {
+            cb_fn = [](int pct, void* ud) -> bool {
+                auto* st = static_cast<ProxyCbState*>(ud);
+                const jboolean keep =
+                    st->env->CallBooleanMethod(st->cb, st->mid, static_cast<jint>(pct));
+                if (st->env->ExceptionCheck()) {
+                    st->env->ExceptionClear();
+                    return false;
+                }
+                return keep != JNI_FALSE;
+            };
+        }
+    }
+
+    const bool ok = aether::hal::generate_all_intra_proxy_fd(
+        static_cast<int>(owned_fd),
+        out_path,
+        static_cast<uint32_t>(std::max(target_short_edge, 144)),
+        static_cast<uint32_t>(std::clamp(crf, 12, 32)),
+        nullptr,
+        cb_fn,
+        &cb_state
+    );
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_id_ryzaru_effect_bridge_EngineSession_nativeExtractThumbnailsFd(
+    JNIEnv* env,
+    jobject,
+    jint owned_fd,
+    jint max_frames,
+    jint target_height
+) {
+    if (owned_fd < 0) return nullptr;
+    const auto strip = aether::hal::extract_video_thumbnails_fd(
+        static_cast<int>(owned_fd),
+        static_cast<uint32_t>(std::clamp(max_frames, 1, 16)),
+        static_cast<uint32_t>(std::clamp(target_height, 32, 180))
+    );
+    if (!strip.ok || strip.rgba_frames.empty()) {
+        return nullptr;
+    }
+
+    const size_t total_len = 12u + strip.rgba_frames.size();
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(total_len));
+    if (!out) return nullptr;
+
+    uint32_t header[3] = {strip.thumb_width, strip.thumb_height, strip.frame_count};
+    env->SetByteArrayRegion(out, 0, 12, reinterpret_cast<const jbyte*>(header));
+    env->SetByteArrayRegion(
+        out,
+        12,
+        static_cast<jsize>(strip.rgba_frames.size()),
+        reinterpret_cast<const jbyte*>(strip.rgba_frames.data())
+    );
+    return out;
 }
 
 JNIEXPORT jstring JNICALL

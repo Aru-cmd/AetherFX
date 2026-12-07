@@ -1,5 +1,6 @@
 package id.ryzaru.effect.editor
 
+import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -37,14 +38,19 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.ryzaru.effect.bridge.EngineSession
@@ -56,6 +62,7 @@ import id.ryzaru.effect.editor.ui.StudioIcons
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private enum class TimelineDragMode {
     NONE,
@@ -78,6 +85,8 @@ fun UnifiedTimeline(
     timeline: TimelineReadModel,
     playheadUs: Long,
     selectedLayerId: String?,
+    filmstripRevision: Long,
+    filmstripLookup: (Long) -> List<Bitmap>?,
     onScrubPlayhead: (Long) -> Unit,
     onSelectLayer: (String?) -> Unit,
     modifier: Modifier = Modifier,
@@ -85,6 +94,21 @@ fun UnifiedTimeline(
     val density = LocalDensity.current
     var pxPerSec by remember { mutableFloatStateOf(90f) }
     var scrollPx by remember { mutableFloatStateOf(0f) }
+
+    // Cache ImageBitmap wrappers per video asset keyed by filmstripRevision (0 per-frame allocations)
+    val filmstripImages = remember(timeline.layers, filmstripRevision) {
+        val map = HashMap<Long, List<ImageBitmap>>()
+        for (layer in timeline.layers) {
+            val akey = layer.assetKey56 ?: continue
+            if (layer.layerKind == "video" && !map.containsKey(akey)) {
+                val bmps = filmstripLookup(akey)
+                if (!bmps.isNullOrEmpty()) {
+                    map[akey] = bmps.map { it.asImageBitmap() }
+                }
+            }
+        }
+        map
+    }
 
     val trackList = remember(timeline.layers) {
         val set = sortedSetOf<Int>()
@@ -560,6 +584,43 @@ fun UnifiedTimeline(
                         cornerRadius = corner,
                     )
 
+                    // Cached WebP filmstrip thumbnails tiled inside video clip bars (spec_03 §7.1)
+                    val strip = if (layer.layerKind == "video") {
+                        layer.assetKey56?.let { filmstripImages[it] }
+                    } else {
+                        null
+                    }
+                    if (!strip.isNullOrEmpty() && barW > 14f) {
+                        val tileH = barH.roundToInt().coerceAtLeast(1)
+                        val firstImg = strip[0]
+                        val aspect = firstImg.width.toFloat() / firstImg.height.coerceAtLeast(1).toFloat()
+                        val tileW = (barH * aspect).roundToInt().coerceIn(20, 72)
+                        clipRect(
+                            left = leftX.coerceAtLeast(0f),
+                            top = topY,
+                            right = (leftX + barW).coerceAtMost(size.width),
+                            bottom = topY + barH,
+                        ) {
+                            val totalTiles = ((barW / tileW.toFloat()).toInt() + 1).coerceAtLeast(1)
+                            for (tIdx in 0 until totalTiles) {
+                                val tx = (leftX + tIdx * tileW).roundToInt()
+                                if (tx + tileW < 0 || tx > size.width.toInt()) continue
+                                val imgIdx = ((tIdx * strip.size) / totalTiles).coerceIn(0, strip.lastIndex)
+                                drawImage(
+                                    image = strip[imgIdx],
+                                    dstOffset = IntOffset(tx, topY.roundToInt()),
+                                    dstSize = IntSize(tileW, tileH),
+                                    alpha = 0.72f * alpha,
+                                )
+                            }
+                            drawRect(
+                                color = Color(0x66090A0D),
+                                topLeft = Offset(leftX, topY),
+                                size = Size(barW, barH),
+                            )
+                        }
+                    }
+
                     // Subtle border when unselected
                     if (!isSelected) {
                         drawRoundRect(
@@ -630,11 +691,16 @@ fun UnifiedTimeline(
                         }
                     }
 
-                    // Clip label
+                    // Clip label (with [REV] tag when reversed)
                     if (barW > 30f) {
                         val labelOffset = if (isSelected) handleW + 5f else accentBarW + 6f
+                        val displayTitle = if (layer.reversed) {
+                            "[REV] ${layer.name.take(14)}"
+                        } else {
+                            layer.name.take(18)
+                        }
                         drawContext.canvas.nativeCanvas.drawText(
-                            layer.name.take(18),
+                            displayTitle,
                             leftX + labelOffset,
                             topY + barH * 0.54f,
                             clipTextPaint,

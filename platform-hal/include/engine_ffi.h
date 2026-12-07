@@ -180,7 +180,9 @@ typedef struct ActiveVideoRequest {
     int64_t media_time_us;
     uint8_t color_space;
     uint8_t transfer_func;
-    uint8_t _pad[6];
+    uint8_t is_prewarm;
+    uint8_t is_reversed;
+    uint8_t _pad[4];
 } ActiveVideoRequest;
 
 #ifdef __cplusplus
@@ -242,6 +244,18 @@ struct ShaderCatalogSlice engine_get_shader_catalog(void);
  */
 uintptr_t engine_collect_active_video_requests(const struct EngineHandle *handle,
                                                int64_t time_us,
+                                               struct ActiveVideoRequest *out_ptr,
+                                               uintptr_t out_cap);
+
+/**
+ * Queries active and prewarming (`playhead ± window_radius_us`) video layers lock-free.
+ *
+ * # Safety
+ * `handle` must be valid (or null), and `out_ptr` must be valid for `out_cap` elements when non-null.
+ */
+uintptr_t engine_collect_video_window_requests(const struct EngineHandle *handle,
+                                               int64_t time_us,
+                                               int64_t window_radius_us,
                                                struct ActiveVideoRequest *out_ptr,
                                                uintptr_t out_cap);
 

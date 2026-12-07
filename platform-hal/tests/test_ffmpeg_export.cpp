@@ -99,13 +99,64 @@ int main() {
     assert(aether::hal::decode_audio_fd_to_engine(fd3, dummy_engine, 42u));
     assert(g_received_audio_samples.load() >= 40'000 * 2);
 
+    // 4. Sprint 07: Verify Smart Proxy All-Intra (-g 1) generation + backward reverse seeking
+    const std::string proxy_path = "/tmp/aether_ci_test_proxy_180p.mp4";
+    std::remove(proxy_path.c_str());
+    const int fd4 = ::open(out_path.c_str(), O_RDONLY);
+    assert(fd4 >= 0);
+    int last_pct = -1;
+    auto progress_cb = [](int pct, void* ud) -> bool {
+        *static_cast<int*>(ud) = pct;
+        return true;
+    };
+    assert(aether::hal::generate_all_intra_proxy_fd(
+        fd4, proxy_path, 180, 23, nullptr, progress_cb, &last_pct
+    ));
+    assert(last_pct == 100);
+
+    const int pfd1 = ::open(proxy_path.c_str(), O_RDONLY);
+    assert(pfd1 >= 0);
+    const aether::hal::ProbedMediaInfo proxy_info = aether::hal::probe_media_fd(pfd1);
+    assert(proxy_info.ok && proxy_info.has_video);
+    assert(proxy_info.height == 180 && proxy_info.width == 240);
+
+    // Backward frame-by-frame seek on All-Intra proxy
+    const int pfd2 = ::open(proxy_path.c_str(), O_RDONLY);
+    assert(pfd2 >= 0);
+    aether::hal::SoftwareVideoDecoder rev_dec;
+    assert(rev_dec.open_fd(pfd2, 320));
+    for (int64_t t_us : {900'000LL, 600'000LL, 300'000LL, 0LL}) {
+        std::vector<uint8_t> rev_rgba;
+        uint32_t rw = 0;
+        uint32_t rh = 0;
+        assert(rev_dec.decode_to_time(t_us, rev_rgba, rw, rh));
+        assert(rw == 240 && rh == 180);
+        assert(rev_rgba.size() == 240u * 180u * 4u);
+    }
+    rev_dec.close();
+    std::remove(proxy_path.c_str());
+
+    // 5. Sprint 07: Verify Filmstrip Thumbnail Extractor (4 frames @ height=64)
+    const int fd5 = ::open(out_path.c_str(), O_RDONLY);
+    assert(fd5 >= 0);
+    const auto strip = aether::hal::extract_video_thumbnails_fd(fd5, 4, 64);
+    assert(strip.ok);
+    assert(strip.frame_count == 4);
+    assert(strip.thumb_height == 64);
+    assert(strip.thumb_width >= 48 && strip.thumb_width <= 160);
+    assert(strip.rgba_frames.size() ==
+           static_cast<size_t>(strip.frame_count) * strip.thumb_width * strip.thumb_height * 4u);
+
     std::remove(out_path.c_str());
     std::printf(
-        "[PASS] FFmpeg MP4 Export + Probe + VideoDecode + AudioDecode verified (%ux%u, duration=%lld us, pcm_samples=%zu)!\n",
+        "[PASS] FFmpeg MP4 Export + Probe + VideoDecode + AudioDecode + All-Intra Proxy + Filmstrip verified (%ux%u, duration=%lld us, pcm=%zu, thumbs=%u@%ux%u)!\n",
         probed.width,
         probed.height,
         static_cast<long long>(probed.duration_us),
-        g_received_audio_samples.load()
+        g_received_audio_samples.load(),
+        strip.frame_count,
+        strip.thumb_width,
+        strip.thumb_height
     );
     return 0;
 }

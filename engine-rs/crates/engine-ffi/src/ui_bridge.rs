@@ -170,6 +170,11 @@ pub enum UiEditCommand {
         layer_id: String,
         speed: f64,
     },
+    SetLayerReversed {
+        comp_id: String,
+        layer_id: String,
+        reversed: bool,
+    },
     SetLayerVisibility {
         comp_id: String,
         layer_id: String,
@@ -320,6 +325,8 @@ pub struct TimelineLayerSummary {
     pub layer_id: String,
     pub name: String,
     pub layer_kind: String,
+    pub asset_key56: Option<i64>,
+    pub reversed: bool,
     pub track_index: i32,
     pub in_point_us: i64,
     pub out_point_us: i64,
@@ -356,8 +363,13 @@ pub struct LayerInspectorReadModel {
     pub state_version: i64,
     pub layer_id: String,
     pub name: String,
+    pub layer_kind: String,
+    pub asset_key56: Option<i64>,
     pub track_index: i32,
     pub visible: bool,
+    pub reversed: bool,
+    pub source_width: i32,
+    pub source_height: i32,
     pub blend_mode_index: i32,
     pub position_separated: bool,
     pub intrinsic_width: f32,
@@ -406,6 +418,8 @@ pub struct AssetBindingDto {
     pub uri: String,
     pub kind: String,
     pub has_audio: bool,
+    pub width: i32,
+    pub height: i32,
 }
 
 #[derive(uniffi::Object)]
@@ -630,6 +644,8 @@ impl AetherEngine {
                 }
                 .to_owned(),
                 has_audio: a.has_audio,
+                width: a.width.unwrap_or(0) as i32,
+                height: a.height.unwrap_or(0) as i32,
             })
             .collect()
     }
@@ -750,16 +766,29 @@ impl AetherEngine {
         let layers = comp
             .layers
             .iter()
-            .map(|layer| TimelineLayerSummary {
-                layer_id: layer.id.to_string(),
-                name: layer.name.clone(),
-                layer_kind: layer.source.kind_label().to_owned(),
-                track_index: layer.track_index,
-                in_point_us: layer.in_point_us.0,
-                out_point_us: layer.out_point_us.0,
-                visible: layer.visible,
-                locked: layer.locked,
-                keyframe_times_us: collect_layer_keyframe_times_comp(layer),
+            .map(|layer| {
+                let (asset_key56, reversed) = match &layer.source {
+                    LayerSource::Video {
+                        asset_id, reversed, ..
+                    } => (Some(uuid_to_key56(*asset_id) as i64), *reversed),
+                    LayerSource::Image { asset_id } | LayerSource::Audio { asset_id, .. } => {
+                        (Some(uuid_to_key56(*asset_id) as i64), false)
+                    }
+                    _ => (None, false),
+                };
+                TimelineLayerSummary {
+                    layer_id: layer.id.to_string(),
+                    name: layer.name.clone(),
+                    layer_kind: layer.source.kind_label().to_owned(),
+                    asset_key56,
+                    reversed,
+                    track_index: layer.track_index,
+                    in_point_us: layer.in_point_us.0,
+                    out_point_us: layer.out_point_us.0,
+                    visible: layer.visible,
+                    locked: layer.locked,
+                    keyframe_times_us: collect_layer_keyframe_times_comp(layer),
+                }
             })
             .collect();
 
@@ -813,6 +842,32 @@ impl AetherEngine {
             LayerSource::Video { speed, .. } | LayerSource::Audio { speed, .. } => *speed,
             _ => 1.0,
         };
+        let (asset_key56, reversed, source_width, source_height) = match &layer.source {
+            LayerSource::Video {
+                asset_id, reversed, ..
+            } => {
+                let asset = snap.project.assets.get(*asset_id);
+                (
+                    Some(uuid_to_key56(*asset_id) as i64),
+                    *reversed,
+                    asset.and_then(|a| a.width).unwrap_or(0) as i32,
+                    asset.and_then(|a| a.height).unwrap_or(0) as i32,
+                )
+            }
+            LayerSource::Image { asset_id } => {
+                let asset = snap.project.assets.get(*asset_id);
+                (
+                    Some(uuid_to_key56(*asset_id) as i64),
+                    false,
+                    asset.and_then(|a| a.width).unwrap_or(0) as i32,
+                    asset.and_then(|a| a.height).unwrap_or(0) as i32,
+                )
+            }
+            LayerSource::Audio { asset_id, .. } => {
+                (Some(uuid_to_key56(*asset_id) as i64), false, 0, 0)
+            }
+            _ => (None, false, 0, 0),
+        };
 
         let position_keyframes = match &tr.position {
             PositionProp::Combined(prop) => summarize_keyframes(layer, prop.keyframes()),
@@ -829,8 +884,13 @@ impl AetherEngine {
             state_version: snap.state_version,
             layer_id: layer.id.to_string(),
             name: layer.name.clone(),
+            layer_kind: layer.source.kind_label().to_owned(),
+            asset_key56,
             track_index: layer.track_index,
             visible: layer.visible,
+            reversed,
+            source_width,
+            source_height,
             blend_mode_index: i32::from(layer.blend_mode as u8),
             position_separated: tr.position.is_separated(),
             intrinsic_width,
@@ -1162,6 +1222,29 @@ fn translate_ui_command(
                     *s = clamped;
                 }
                 _ => {}
+            }
+            Ok(EditCommand::UpdateLayerSource {
+                comp_id: comp_uuid,
+                layer_id: layer_uuid,
+                new_source: Box::new(new_source),
+            })
+        }
+        UiEditCommand::SetLayerReversed {
+            comp_id,
+            layer_id,
+            reversed,
+        } => {
+            let comp_uuid = parse_uuid(&comp_id)?;
+            let layer_uuid = parse_uuid(&layer_id)?;
+            let comp = project
+                .composition(comp_uuid)
+                .ok_or(EditDomainError::CompNotFound(comp_uuid))?;
+            let layer = comp
+                .layer_by_id(layer_uuid)
+                .ok_or(EditDomainError::LayerNotFound(layer_uuid))?;
+            let mut new_source = layer.source.clone();
+            if let LayerSource::Video { reversed: r, .. } = &mut new_source {
+                *r = reversed;
             }
             Ok(EditCommand::UpdateLayerSource {
                 comp_id: comp_uuid,

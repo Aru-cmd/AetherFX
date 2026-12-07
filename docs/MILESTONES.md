@@ -1,8 +1,8 @@
 # AetherFX — Milestone & Sprint Tracker
 
 > **Package ID:** `id.ryzaru.effect` | **Min SDK:** `28 (Android 9+)` | **License:** `GPL-3.0`
-> **Active Focus:** Milestone **`M2`** · Sprint **`S07`**
-> **Overall Sprints:** `[#####-----------] 33% (6/18)` · **Verification Gates:** `[#######---------] 44% (7/16)`
+> **Active Focus:** Milestone **`M2`** · Sprint **`S08`**
+> **Overall Sprints:** `[######----------] 39% (7/18)` · **Verification Gates:** `[#######---------] 44% (7/16)`
 
 *(Auto-generated from `docs/milestones.json` via `python3 scripts/milestone.py render` — jangan edit manual.)*
 
@@ -14,7 +14,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **M0** | `v0.0-alpha` | Pondasi Monorepo Hybrid, C-ABI, RenderHAL GLES3 & CI | `2/2` | `4/4` | [`spec_01_foundation_abi_hal.md`](plan/spec_01_foundation_abi_hal.md) |
 | **M1** | `v0.1` | MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End) | `4/4` | `3/3` | [`spec_02_scene_graph_animation.md`](plan/spec_02_scene_graph_animation.md) |
-| **M2** | `v0.3` | Porsi KineMaster (NLE Video Panjang, Audio Studio & Text Pro) | `0/3` | `0/2` | [`spec_03_media_audio_export.md`](plan/spec_03_media_audio_export.md) |
+| **M2** | `v0.3` | Porsi KineMaster (NLE Video Panjang, Audio Studio & Text Pro) | `1/3` | `0/2` | [`spec_03_media_audio_export.md`](plan/spec_03_media_audio_export.md) |
 | **M3** | `v0.5` | Porsi Alight Motion Core (Graph Editor, Text Animator, Compositing & 60+ Clean-Room Shaders) | `0/4` | `0/2` | [`spec_04_motion_compositing_presets.md`](plan/spec_04_motion_compositing_presets.md) |
 | **M4** | `v0.7` | Porsi CapCut (1-Tap .aefxpreset, Transitions, Templates & Speed Curves) | `0/1` | `0/2` | [`spec_04_motion_compositing_presets.md`](plan/spec_04_motion_compositing_presets.md) |
 | **M5** | `v1.0` | AE 2D+2.5D Endgame, Tier-3 High-End Unlocks & Best-Effort Interop (.ffx / .xml) | `0/4` | `0/3` | [`spec_05_ae_25d_vector_tier3_interop.md`](plan/spec_05_ae_25d_vector_tier3_interop.md) |
@@ -73,11 +73,11 @@
 - [x] **Gate M1.3:** A/V sync drift < 30ms pada klip berdurasi 3 menit
 
 ## M2 (Fase 2 · `v0.3`) — Porsi KineMaster (NLE Video Panjang, Audio Studio & Text Pro)
-**Progress:** `[----------------] 0% (0/3)` · **Spec:** [`docs/plan/spec_03_media_audio_export.md`](../docs/plan/spec_03_media_audio_export.md)
+**Progress:** `[#####-----------] 33% (1/3)` · **Spec:** [`docs/plan/spec_03_media_audio_export.md`](../docs/plan/spec_03_media_audio_export.md)
 
-### ⬜ S07 — Active Window LRU Decoder Pool & Smart Proxy 540p (`pending`)
-- [ ] LRU Decoder Pool per DeviceTier + FFmpeg software decoder fallback
-- [ ] Filmstrip thumbnail cache & background Smart Proxy 540p all-intra + Reverse
+### ✅ S07 — Active Window LRU Decoder Pool & Smart Proxy 540p (`done`)
+- [x] LRU Decoder Pool per DeviceTier + FFmpeg software decoder fallback
+- [x] Filmstrip thumbnail cache & background Smart Proxy 540p all-intra + Reverse
 
 ### ⬜ S08 — Audio Studio Pro (Envelope, Ducking, Voiceover, Waveform & Beats) (`pending`)
 - [ ] Volume Envelope keyframes, equal-power fade, automatic audio ducking
