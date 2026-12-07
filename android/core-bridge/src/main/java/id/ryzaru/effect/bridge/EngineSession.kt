@@ -10,6 +10,7 @@ import android.view.Surface
 import id.ryzaru.effect.bridge.uniffi.AetherEngine
 import id.ryzaru.effect.bridge.uniffi.MediaImportSpec
 import id.ryzaru.effect.bridge.uniffi.RegisteredAssetDto
+import id.ryzaru.effect.bridge.uniffi.RgbaDto
 import id.ryzaru.effect.bridge.uniffi.StateChangeCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -253,14 +254,66 @@ class EngineSession(appContext: Context) : AutoCloseable {
     }
 
     fun resetProject(width: Int = 1080, height: Int = 1920, fps: Int = 30) {
+        createNewProject("Untitled Project", width, height, fps)
+    }
+
+    fun createNewProject(
+        name: String,
+        width: Int,
+        height: Int,
+        fps: Int,
+        bgColor: RgbaDto = RgbaDto(0f, 0f, 0f, 1f),
+        magneticPrimaryTrack: Boolean = true,
+    ) {
         val ptr = nativePtr
         if (ptr != 0L) {
             setPlaying(false)
             nativeClearMediaResources(ptr)
         }
         assetProvider.clear()
-        uiEngine.resetProject(width, height, fps, 1)
+        uiEngine.createProject(name, width, height, fps, 1, bgColor, magneticPrimaryTrack)
+        seekTo(0L)
     }
+
+    fun exportProjectJson(): String = uiEngine.exportProjectAefxJson()
+
+    suspend fun loadProjectJson(aefxJson: String, maxImageEdge: Int = 2048): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val ptr = nativePtr
+                check(ptr != 0L) { "EngineSession already closed" }
+                setPlaying(false)
+                nativeClearMediaResources(ptr)
+                assetProvider.clear()
+
+                uiEngine.loadProjectAefxJson(aefxJson)
+
+                val assets = uiEngine.listProjectAssets()
+                for (asset in assets) {
+                    val uri = runCatching { Uri.parse(asset.uri) }.getOrNull() ?: continue
+                    assetProvider.bindUri(asset.assetKey56, uri)
+                    if (asset.kind == "image") {
+                        val bmp = assetProvider.decodeImageBitmap(asset.assetKey56, maxImageEdge)
+                        if (bmp != null) {
+                            val curPtr = nativePtr
+                            if (curPtr != 0L) {
+                                nativeUploadAssetBitmap(curPtr, asset.assetKey56, bmp)
+                            }
+                            bmp.recycle()
+                        }
+                    }
+                    if (asset.hasAudio) {
+                        val decodeHandle = uiEngine.createRenderHandle()
+                        ioScope.launch {
+                            val audioFd = assetProvider.openAssetFd(asset.assetKey56)
+                            nativeDecodeAudioAssetFd(decodeHandle, asset.assetKey56, audioFd)
+                        }
+                    }
+                }
+                seekTo(0L)
+                requestRedraw()
+            }
+        }
 
     /** Re-uploads any image textures after surface recreation (if EGL context ever reset). */
     fun rebindAllImageAssets(maxEdge: Int = 2048) {

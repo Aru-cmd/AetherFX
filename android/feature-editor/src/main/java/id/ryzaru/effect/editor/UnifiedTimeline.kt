@@ -12,18 +12,17 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +51,9 @@ import id.ryzaru.effect.bridge.EngineSession
 import id.ryzaru.effect.bridge.uniffi.TimelineLayerSummary
 import id.ryzaru.effect.bridge.uniffi.TimelineReadModel
 import id.ryzaru.effect.bridge.uniffi.UiEditCommand
+import id.ryzaru.effect.editor.ui.StudioColors
+import id.ryzaru.effect.editor.ui.StudioIcons
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -64,19 +66,18 @@ private enum class TimelineDragMode {
 }
 
 /**
- * 60fps Compose Canvas Unified Timeline v1 (spec_02 §5.2):
- * - Sticky Time Ruler with horizontal pinch zoom (10..600 px/s) & playhead scrub
- * - Track 0 Primary Spine with 1-tap Magnetic Mode toggle, Overlays (>0) above, Audio (<0) below
- * - Clip bars with keyframe diamonds, left/right trim handles, drag-move, Split, Duplicate, Delete, Undo/Redo.
+ * 60fps Compose Canvas Unified Multi-Track Timeline (ADR-010, spec_02 §5.2):
+ * - Sticky Time Ruler with horizontal pinch zoom (10..600 px/s) and playhead scrubbing
+ * - Track 0 Primary Spine (M0), Overlays (V1..) above, Audio (A1..) below
+ * - Matte studio clip bars with left kind stripe, trim handles with grip notches,
+ *   vertical cross-track drag, and amber geometric keyframe diamonds.
  */
 @Composable
 fun UnifiedTimeline(
     session: EngineSession,
     timeline: TimelineReadModel,
     playheadUs: Long,
-    isPlaying: Boolean,
     selectedLayerId: String?,
-    onTogglePlay: () -> Unit,
     onScrubPlayhead: (Long) -> Unit,
     onSelectLayer: (String?) -> Unit,
     modifier: Modifier = Modifier,
@@ -99,7 +100,6 @@ fun UnifiedTimeline(
 
     val latestTimeline by rememberUpdatedState(timeline)
     val latestTracks by rememberUpdatedState(trackList)
-    val latestPlayheadUs by rememberUpdatedState(playheadUs)
     val latestSelectedId by rememberUpdatedState(selectedLayerId)
     val latestPxPerSec by rememberUpdatedState(pxPerSec)
     val latestScrollPx by rememberUpdatedState(scrollPx)
@@ -109,164 +109,47 @@ fun UnifiedTimeline(
     val rulerTextPaint = remember(density) {
         Paint().apply {
             isAntiAlias = true
-            color = android.graphics.Color.parseColor("#94A3B8")
-            textSize = with(density) { 10.sp.toPx() }
+            color = android.graphics.Color.parseColor("#8A93A3")
+            textSize = with(density) { 9.5f.sp.toPx() }
+            typeface = android.graphics.Typeface.MONOSPACE
         }
     }
     val clipTextPaint = remember(density) {
         Paint().apply {
             isAntiAlias = true
-            color = android.graphics.Color.WHITE
-            textSize = with(density) { 11.sp.toPx() }
+            color = android.graphics.Color.parseColor("#F1F3F5")
+            textSize = with(density) { 10.5f.sp.toPx() }
             isFakeBoldText = true
         }
     }
 
-    val selectedLayer = remember(timeline.layers, selectedLayerId) {
-        timeline.layers.firstOrNull { it.layerId == selectedLayerId }
-    }
-    val canSplitSelected = selectedLayer != null &&
-        playheadUs > selectedLayer.inPointUs &&
-        playheadUs < selectedLayer.outPointUs
-
     val trackRowHeightDp = 42.dp
     val trackRowHeightPx = with(density) { trackRowHeightDp.toPx() }
     val handleHitPx = with(density) { 18.dp.toPx() }
-    val headerWidthDp = 76.dp
+    val headerWidthDp = 62.dp
 
     Column(
         modifier = modifier
-            .background(Color(0xFF11141D))
+            .background(StudioColors.BgCanvas),
     ) {
-        // Compact NLE Transport & Quick Action Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF161B26))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val btnPad = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                OutlinedButton(
-                    contentPadding = btnPad,
-                    modifier = Modifier.height(30.dp),
-                    onClick = onTogglePlay,
-                ) {
-                    Text(if (isPlaying) "⏸" else "▶", fontSize = 12.sp)
-                }
-                Text(
-                    text = "${EditorMath.formatTimecode(playheadUs)} / ${EditorMath.formatTimecode(timeline.durationUs)}",
-                    color = Color(0xFFE2E8F0),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val miniPad = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
-                OutlinedButton(
-                    contentPadding = miniPad,
-                    modifier = Modifier.height(28.dp),
-                    enabled = canSplitSelected,
-                    onClick = {
-                        val layer = selectedLayer ?: return@OutlinedButton
-                        runCatching {
-                            session.uiEngine.dispatchCommand(
-                                UiEditCommand.SplitLayer(
-                                    compId = timeline.compId,
-                                    layerId = layer.layerId,
-                                    splitTimeUs = playheadUs,
-                                )
-                            )
-                        }
-                    },
-                ) {
-                    Text("Split", fontSize = 11.sp)
-                }
-                OutlinedButton(
-                    contentPadding = miniPad,
-                    modifier = Modifier.height(28.dp),
-                    enabled = selectedLayer != null,
-                    onClick = {
-                        val layer = selectedLayer ?: return@OutlinedButton
-                        runCatching {
-                            session.uiEngine.dispatchCommand(
-                                UiEditCommand.DuplicateLayer(
-                                    compId = timeline.compId,
-                                    layerId = layer.layerId,
-                                )
-                            )
-                        }
-                    },
-                ) {
-                    Text("Dup", fontSize = 11.sp)
-                }
-                OutlinedButton(
-                    contentPadding = miniPad,
-                    modifier = Modifier.height(28.dp),
-                    enabled = selectedLayer != null,
-                    onClick = {
-                        val layer = selectedLayer ?: return@OutlinedButton
-                        runCatching {
-                            session.uiEngine.dispatchCommand(
-                                UiEditCommand.DeleteLayer(
-                                    compId = timeline.compId,
-                                    layerId = layer.layerId,
-                                )
-                            )
-                            onSelectLayer(null)
-                        }
-                    },
-                ) {
-                    Text("Del", fontSize = 11.sp, color = Color(0xFFFCA5A5))
-                }
-                OutlinedButton(
-                    contentPadding = miniPad,
-                    modifier = Modifier.height(28.dp),
-                    enabled = timeline.canUndo,
-                    onClick = { runCatching { session.uiEngine.undo() } },
-                ) {
-                    Text("↶", fontSize = 13.sp)
-                }
-                OutlinedButton(
-                    contentPadding = miniPad,
-                    modifier = Modifier.height(28.dp),
-                    enabled = timeline.canRedo,
-                    onClick = { runCatching { session.uiEngine.redo() } },
-                ) {
-                    Text("↷", fontSize = 13.sp)
-                }
-            }
-        }
-
-        HorizontalDivider(color = Color(0xFF23293A), thickness = 1.dp)
-
         // Sticky Time Ruler Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(30.dp)
-                .background(Color(0xFF131722))
+                .height(26.dp)
+                .background(StudioColors.BgPanel),
         ) {
             Box(
                 modifier = Modifier
                     .width(headerWidthDp)
                     .fillMaxHeight()
-                    .background(Color(0xFF161B26)),
+                    .background(StudioColors.BgElevated),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "${pxPerSec.toInt()}px/s",
-                    color = Color(0xFF64748B),
-                    fontSize = 10.sp,
+                    color = StudioColors.TextMuted,
+                    fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace,
                 )
             }
@@ -306,7 +189,7 @@ fun UnifiedTimeline(
                                 }
                             } while (event.changes.any { it.pressed })
                         }
-                    }
+                    },
             ) {
                 val majorStepUs = EditorMath.chooseRulerMajorStepUs(pxPerSec)
                 val minorStepUs = (majorStepUs / 4L).coerceAtLeast(25_000L)
@@ -319,19 +202,19 @@ fun UnifiedTimeline(
                     val x = EditorMath.timeUsToX(t, pxPerSec, scrollPx)
                     if (x >= -2f && x <= size.width + 2f) {
                         val isMajor = (t % majorStepUs) == 0L
-                        val tickH = if (isMajor) size.height * 0.45f else size.height * 0.22f
+                        val tickH = if (isMajor) size.height * 0.42f else size.height * 0.20f
                         drawLine(
-                            color = if (isMajor) Color(0xFF64748B) else Color(0xFF334155),
+                            color = if (isMajor) StudioColors.BorderStrong else StudioColors.BorderSubtle,
                             start = Offset(x, size.height - tickH),
                             end = Offset(x, size.height),
                             strokeWidth = if (isMajor) 1.5f else 1f,
                         )
                         if (isMajor) {
-                            val label = String.format(java.util.Locale.US, "%.1fs", t / 1_000_000.0)
+                            val label = String.format(Locale.US, "%.1fs", t / 1_000_000.0)
                             drawContext.canvas.nativeCanvas.drawText(
                                 label,
                                 x + 4f,
-                                size.height * 0.46f,
+                                size.height * 0.48f,
                                 rulerTextPaint,
                             )
                         }
@@ -339,114 +222,122 @@ fun UnifiedTimeline(
                     t += minorStepUs
                 }
 
-                // Playhead triangle cap on ruler
+                // Precision Playhead Cap
                 val phX = EditorMath.timeUsToX(playheadUs, pxPerSec, scrollPx)
                 if (phX >= -10f && phX <= size.width + 10f) {
+                    val halfW = 5.dp.toPx()
+                    val capTop = 2.dp.toPx()
+                    val capMid = 7.dp.toPx()
+                    val capTip = 12.dp.toPx()
                     val cap = Path().apply {
-                        moveTo(phX - 6.dp.toPx(), 2f)
-                        lineTo(phX + 6.dp.toPx(), 2f)
-                        lineTo(phX, 11.dp.toPx())
+                        moveTo(phX - halfW, capTop)
+                        lineTo(phX + halfW, capTop)
+                        lineTo(phX + halfW, capMid)
+                        lineTo(phX, capTip)
+                        lineTo(phX - halfW, capMid)
                         close()
                     }
-                    drawPath(cap, Color(0xFFF97316))
+                    drawPath(cap, StudioColors.AccentAmber)
                     drawLine(
-                        color = Color(0xFFF97316),
-                        start = Offset(phX, 10.dp.toPx()),
+                        color = StudioColors.AccentAmber,
+                        start = Offset(phX, capTip - 1f),
                         end = Offset(phX, size.height),
-                        strokeWidth = 2.dp.toPx(),
+                        strokeWidth = 1.75.dp.toPx(),
                     )
                 }
             }
         }
 
-        HorizontalDivider(color = Color(0xFF23293A), thickness = 1.dp)
+        HorizontalDivider(color = StudioColors.BorderSubtle, thickness = 1.dp)
 
-        // Multi-Track Area: Track Headers (Left) + 60fps Clip Canvas (Right)
+        // Multi-Track Area: Compact Track Headers (Left) + 60fps Clip Canvas (Right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .weight(1f),
         ) {
-            // Track Headers including Track 0 Magnetic Toggle
             Column(
                 modifier = Modifier
                     .width(headerWidthDp)
                     .fillMaxHeight()
-                    .background(Color(0xFF141824))
+                    .background(StudioColors.BgPanel),
             ) {
                 for (trackIdx in trackList) {
                     val isSpine = trackIdx == 0
                     val isAudio = trackIdx < 0
-                    Box(
+                    val trackIcon = when {
+                        isSpine -> StudioIcons.Video
+                        isAudio -> StudioIcons.Audio
+                        else -> StudioIcons.Layers
+                    }
+                    val trackLabel = when {
+                        isSpine -> "M0"
+                        isAudio -> "A${-trackIdx}"
+                        else -> "V$trackIdx"
+                    }
+                    val accentTint = when {
+                        isSpine && timeline.magneticPrimaryTrack -> StudioColors.AccentBlue
+                        isSpine -> StudioColors.TextPrimary
+                        isAudio -> StudioColors.AccentSuccess
+                        else -> StudioColors.TextSecondary
+                    }
+
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(trackRowHeightDp)
                             .background(
                                 when {
-                                    isSpine -> Color(0xFF1A2234)
-                                    isAudio -> Color(0xFF111C1B)
-                                    else -> Color(0xFF141824)
+                                    isSpine -> StudioColors.BgElevated
+                                    isAudio -> Color(0xFF101715)
+                                    else -> StudioColors.BgPanel
                                 }
                             )
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (isSpine) {
-                            Column(
-                                horizontalAlignment = Alignment.Start,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = "MAIN 0",
-                                    color = Color(0xFF93C5FD),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(
-                                            if (timeline.magneticPrimaryTrack) Color(0xFF2563EB)
-                                            else Color(0xFF2A3142)
-                                        )
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (timeline.magneticPrimaryTrack) Color(0xFF60A5FA)
-                                            else Color(0xFF475569),
-                                            shape = RoundedCornerShape(4.dp),
-                                        )
-                                        .clickable {
-                                            runCatching {
-                                                session.uiEngine.dispatchCommand(
-                                                    UiEditCommand.SetCompMagnetic(
-                                                        compId = timeline.compId,
-                                                        magnetic = !timeline.magneticPrimaryTrack,
-                                                    )
+                            .then(
+                                if (isSpine) {
+                                    Modifier.clickable {
+                                        runCatching {
+                                            session.uiEngine.dispatchCommand(
+                                                UiEditCommand.SetCompMagnetic(
+                                                    compId = timeline.compId,
+                                                    magnetic = !timeline.magneticPrimaryTrack,
                                                 )
-                                            }
+                                            )
                                         }
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                ) {
-                                    Text(
-                                        text = if (timeline.magneticPrimaryTrack) "MAG ON" else "MAG OFF",
-                                        color = Color.White,
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    }
+                                } else {
+                                    Modifier
                                 }
-                            }
-                        } else {
-                            Text(
-                                text = if (isAudio) "AUD ${-trackIdx}" else "OV $trackIdx",
-                                color = if (isAudio) Color(0xFF6EE7B7) else Color(0xFFCBD5E1),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
                             )
-                        }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = trackIcon,
+                            contentDescription = trackLabel,
+                            tint = accentTint,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = trackLabel,
+                            color = accentTint,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSpine) FontWeight.Bold else FontWeight.Medium,
+                        )
                     }
-                    HorizontalDivider(color = Color(0xFF1E2433), thickness = 1.dp)
+                    HorizontalDivider(color = StudioColors.BorderSubtle, thickness = 1.dp)
                 }
             }
+
+            // 1dp vertical separator between track headers and clip canvas
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(StudioColors.BorderSubtle),
+            )
 
             // 60fps Clips & Trim/Move Gesture Canvas
             Canvas(
@@ -499,6 +390,7 @@ fun UnifiedTimeline(
 
                             val startLayer = hitLayer
                             var accDx = 0f
+                            var accDy = 0f
                             var txOpened = false
 
                             try {
@@ -518,14 +410,16 @@ fun UnifiedTimeline(
                                     val pan = event.calculatePan()
                                     if (abs(pan.x) < 0.2f && abs(pan.y) < 0.2f) continue
                                     accDx += pan.x
+                                    accDy += pan.y
 
                                     when (dragMode) {
                                         TimelineDragMode.SCROLL -> {
                                             scrollPx = max(0f, latestScrollPx - pan.x)
                                         }
+
                                         TimelineDragMode.MOVE_CLIP -> {
                                             val layer = startLayer ?: continue
-                                            if (abs(accDx) < 6f && !txOpened) continue
+                                            if (abs(accDx) < 6f && abs(accDy) < 12f && !txOpened) continue
                                             if (!txOpened) {
                                                 session.uiEngine.beginTransaction("Move Clip")
                                                 txOpened = true
@@ -533,17 +427,29 @@ fun UnifiedTimeline(
                                             val deltaUs =
                                                 ((accDx.toDouble() / latestPxPerSec.toDouble()) * 1_000_000.0).toLong()
                                             val newIn = (layer.inPointUs + deltaUs).coerceAtLeast(0L)
+
+                                            val currentY = down.position.y + accDy
+                                            val targetRow = (currentY / trackRowHeightPx).toInt()
+                                                .coerceIn(0, tracks.lastIndex)
+                                            val rawTargetTrack = tracks[targetRow]
+                                            val targetTrack = if (layer.trackIndex < 0) {
+                                                rawTargetTrack.coerceAtMost(-1)
+                                            } else {
+                                                rawTargetTrack.coerceAtLeast(0)
+                                            }
+
                                             runCatching {
                                                 session.uiEngine.dispatchCommand(
                                                     UiEditCommand.MoveLayer(
                                                         compId = tl.compId,
                                                         layerId = layer.layerId,
-                                                        newTrackIndex = layer.trackIndex,
+                                                        newTrackIndex = targetTrack,
                                                         newInPointUs = newIn,
                                                     )
                                                 )
                                             }
                                         }
+
                                         TimelineDragMode.TRIM_LEFT -> {
                                             val layer = startLayer ?: continue
                                             if (!txOpened) {
@@ -566,6 +472,7 @@ fun UnifiedTimeline(
                                                 )
                                             }
                                         }
+
                                         TimelineDragMode.TRIM_RIGHT -> {
                                             val layer = startLayer ?: continue
                                             if (!txOpened) {
@@ -588,6 +495,7 @@ fun UnifiedTimeline(
                                                 )
                                             }
                                         }
+
                                         TimelineDragMode.NONE -> {}
                                     }
 
@@ -601,15 +509,15 @@ fun UnifiedTimeline(
                                 }
                             }
                         }
-                    }
+                    },
             ) {
-                // Track lane backgrounds & horizontal gridlines
+                // Track lane backgrounds & crisp horizontal hairlines
                 trackList.forEachIndexed { rowIdx, trackIdx ->
                     val topY = rowIdx * trackRowHeightPx
                     val laneBg = when {
-                        trackIdx == 0 -> Color(0xFF171D2C)
-                        trackIdx < 0 -> Color(0xFF0F1718)
-                        else -> Color(0xFF11141D)
+                        trackIdx == 0 -> Color(0xFF131720)
+                        trackIdx < 0 -> Color(0xFF0D1412)
+                        else -> StudioColors.BgCanvas
                     }
                     drawRect(
                         color = laneBg,
@@ -617,16 +525,17 @@ fun UnifiedTimeline(
                         size = Size(size.width, trackRowHeightPx),
                     )
                     drawLine(
-                        color = Color(0xFF1E2433),
+                        color = StudioColors.BorderSubtle,
                         start = Offset(0f, topY + trackRowHeightPx),
                         end = Offset(size.width, topY + trackRowHeightPx),
                         strokeWidth = 1f,
                     )
                 }
 
-                // Clip bars + keyframe diamonds + trim handles
-                val padY = 5.dp.toPx()
-                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                // Matte studio clip bars + accent strip + trim handles + geometric keyframe diamonds
+                val padY = 4.dp.toPx()
+                val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                val accentBarW = 3.dp.toPx()
                 val handleW = 7.dp.toPx()
 
                 for (layer in timeline.layers) {
@@ -636,44 +545,76 @@ fun UnifiedTimeline(
                     val barH = (trackRowHeightPx - padY * 2f).coerceAtLeast(10f)
                     val leftX = EditorMath.timeUsToX(layer.inPointUs, pxPerSec, scrollPx)
                     val rightX = EditorMath.timeUsToX(layer.outPointUs, pxPerSec, scrollPx)
-                    val barW = (rightX - leftX).coerceAtLeast(8f)
+                    val barW = (rightX - leftX).coerceAtLeast(10f)
                     if (rightX < -10f || leftX > size.width + 10f) continue
 
-                    val fill = clipFillColor(layer.layerKind)
+                    val (fill, barAccent) = clipPalette(layer.layerKind)
+                    val alpha = if (layer.visible) 1f else 0.35f
                     val isSelected = layer.layerId == selectedLayerId
 
+                    // Matte clip body
                     drawRoundRect(
-                        color = if (layer.visible) fill else fill.copy(alpha = 0.35f),
+                        color = fill.copy(alpha = alpha),
                         topLeft = Offset(leftX, topY),
                         size = Size(barW, barH),
                         cornerRadius = corner,
                     )
 
-                    if (isSelected) {
+                    // Subtle border when unselected
+                    if (!isSelected) {
                         drawRoundRect(
-                            color = Color(0xFFF8FAFC),
+                            color = StudioColors.BorderStrong.copy(alpha = 0.65f * alpha),
                             topLeft = Offset(leftX, topY),
                             size = Size(barW, barH),
                             cornerRadius = corner,
-                            style = Stroke(width = 2.dp.toPx()),
+                            style = Stroke(width = 1.dp.toPx()),
                         )
-                        // Left & Right Trim Handles
+                        // Saturated left kind indicator stripe
                         drawRoundRect(
-                            color = Color(0xFFF8FAFC),
+                            color = barAccent.copy(alpha = alpha),
+                            topLeft = Offset(leftX, topY),
+                            size = Size(accentBarW.coerceAtMost(barW), barH),
+                            cornerRadius = corner,
+                        )
+                    } else {
+                        // Crisp white selection frame + solid trim handles with dark grip notches
+                        drawRoundRect(
+                            color = StudioColors.TextPrimary,
+                            topLeft = Offset(leftX, topY),
+                            size = Size(barW, barH),
+                            cornerRadius = corner,
+                            style = Stroke(width = 1.6.dp.toPx()),
+                        )
+                        drawRoundRect(
+                            color = StudioColors.TextPrimary,
                             topLeft = Offset(leftX, topY),
                             size = Size(handleW, barH),
                             cornerRadius = corner,
                         )
                         drawRoundRect(
-                            color = Color(0xFFF8FAFC),
+                            color = StudioColors.TextPrimary,
                             topLeft = Offset(leftX + barW - handleW, topY),
                             size = Size(handleW, barH),
                             cornerRadius = corner,
                         )
+                        val notchTop = topY + barH * 0.30f
+                        val notchBot = topY + barH * 0.70f
+                        drawLine(
+                            color = StudioColors.BgVoid,
+                            start = Offset(leftX + handleW * 0.5f, notchTop),
+                            end = Offset(leftX + handleW * 0.5f, notchBot),
+                            strokeWidth = 1.2.dp.toPx(),
+                        )
+                        drawLine(
+                            color = StudioColors.BgVoid,
+                            start = Offset(leftX + barW - handleW * 0.5f, notchTop),
+                            end = Offset(leftX + barW - handleW * 0.5f, notchBot),
+                            strokeWidth = 1.2.dp.toPx(),
+                        )
                     }
 
-                    // Keyframe diamonds (◆) inside clip bar
-                    val dSize = 4.dp.toPx()
+                    // Geometric keyframe diamonds
+                    val dSize = 3.8.dp.toPx()
                     val kfY = topY + barH - 6.dp.toPx()
                     for (kfUs in layer.keyframeTimesUs) {
                         val kx = EditorMath.timeUsToX(kfUs, pxPerSec, scrollPx)
@@ -685,29 +626,30 @@ fun UnifiedTimeline(
                                 lineTo(kx - dSize, kfY)
                                 close()
                             }
-                            drawPath(diamond, Color(0xFFFBBF24))
+                            drawPath(diamond, StudioColors.AccentAmber)
                         }
                     }
 
                     // Clip label
-                    if (barW > 28f) {
+                    if (barW > 30f) {
+                        val labelOffset = if (isSelected) handleW + 5f else accentBarW + 6f
                         drawContext.canvas.nativeCanvas.drawText(
-                            layer.name.take(16),
-                            leftX + handleW + 5f,
-                            topY + barH * 0.56f,
+                            layer.name.take(18),
+                            leftX + labelOffset,
+                            topY + barH * 0.54f,
                             clipTextPaint,
                         )
                     }
                 }
 
-                // Full-height Playhead Needle
+                // Full-height Amber Playhead Needle
                 val phX = EditorMath.timeUsToX(playheadUs, pxPerSec, scrollPx)
                 if (phX >= -2f && phX <= size.width + 2f) {
                     drawLine(
-                        color = Color(0xFFF97316),
+                        color = StudioColors.AccentAmber,
                         start = Offset(phX, 0f),
                         end = Offset(phX, size.height),
-                        strokeWidth = 2.dp.toPx(),
+                        strokeWidth = 1.75.dp.toPx(),
                     )
                 }
             }
@@ -715,11 +657,11 @@ fun UnifiedTimeline(
     }
 }
 
-private fun clipFillColor(layerKind: String): Color = when (layerKind) {
-    "video" -> Color(0xFF4F46E5)
-    "image" -> Color(0xFF0D9488)
-    "text" -> Color(0xFFD97706)
-    "audio" -> Color(0xFF059669)
-    "adjustment" -> Color(0xFF9333EA)
-    else -> Color(0xFF2563EB)
+private fun clipPalette(layerKind: String): Pair<Color, Color> = when (layerKind) {
+    "video" -> StudioColors.ClipVideo to StudioColors.ClipVideoBar
+    "image" -> StudioColors.ClipImage to StudioColors.ClipImageBar
+    "text" -> StudioColors.ClipText to StudioColors.ClipTextBar
+    "audio" -> StudioColors.ClipAudio to StudioColors.ClipAudioBar
+    "adjustment" -> StudioColors.ClipAdjust to StudioColors.ClipAdjustBar
+    else -> StudioColors.ClipSolid to StudioColors.ClipSolidBar
 }

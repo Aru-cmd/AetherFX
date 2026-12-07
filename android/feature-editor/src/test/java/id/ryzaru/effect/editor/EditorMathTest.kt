@@ -119,4 +119,21 @@ class EditorMathTest {
         assertEquals("01:05.00", EditorMath.formatTimecode(65_000_000L, 30))
         assertNotNull(EditorMath.formatTimecode(-100L, 30))
     }
+
+    @Test
+    fun computeCanvasDimensionsProducesEvenDimensionsAcrossAspectPresets() {
+        assertEquals(1080 to 1920, EditorMath.computeCanvasDimensions(9, 16, 1080))
+        assertEquals(1920 to 1080, EditorMath.computeCanvasDimensions(16, 9, 1080))
+        assertEquals(1080 to 1080, EditorMath.computeCanvasDimensions(1, 1, 1080))
+        assertEquals(1080 to 1350, EditorMath.computeCanvasDimensions(4, 5, 1080))
+        assertEquals(2520 to 1080, EditorMath.computeCanvasDimensions(21, 9, 1080))
+        assertEquals(720 to 1280, EditorMath.computeCanvasDimensions(9, 16, 720))
+        assertEquals(2160 to 3840, EditorMath.computeCanvasDimensions(9, 16, 2160))
+
+        for (ratio in listOf(9 to 16, 16 to 9, 1 to 1, 4 to 5, 21 to 9)) {
+            val (w, h) = EditorMath.computeCanvasDimensions(ratio.first, ratio.second, 1080)
+            assertEquals(0, w % 2)
+            assertEquals(0, h % 2)
+        }
+    }
 }

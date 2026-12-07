@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > **Protokol Wajib Setelah `/compact` atau Sesi Baru:**
 > 1. Jalankan `python3 scripts/milestone.py status` (atau baca **[`../MILESTONES.md`](../MILESTONES.md)**) — **`docs/milestones.json` adalah satu-satunya tracker status proyek.**
-> 2. Baca **[`../DECISIONS.md`](../DECISIONS.md)** (ADR-001 s.d. ADR-009) agar seluruh kontrak kunci tidak dilanggar.
+> 2. Baca **[`../DECISIONS.md`](../DECISIONS.md)** (ADR-001 s.d. ADR-011) agar seluruh kontrak kunci tidak dilanggar.
 > 3. Baca **HANYA 1 file Spec** yang sesuai dengan Sprint aktif (hemat context window).
 > 4. Cek **[`reference_codebases.md`](reference_codebases.md)** bila sprint perlu acuan UX/arsitektur dari `LibreCuts` atau `Open-Motion` (ingat **ADR-002: dilarang copy GLSL dari Open-Motion!**).
 > 5. Setelah selesai task/sprint, update status lewat `python3 scripts/milestone.py set <SXX> done --note "..."`.

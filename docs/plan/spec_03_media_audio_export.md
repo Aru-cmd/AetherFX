@@ -89,11 +89,15 @@
 - **Font Manager:** Scan font bawaan app + folder custom font user (`.ttf`/`.otf`, mengacu `LibreCuts/FontManager.kt`).
 - **Subtitle `.srt` Importer:** Parser `.srt` di Rust `project-io` (mengacu `LibreCuts/SubtitleParser.kt`) → batch-create `LayerSource::Text` dalam 1 transaction Undo.
 
-### 9.2. Native Project Persistence & `.aefxpkg` ZIP (`crates/project-io`, `ADR-005`)
+### 9.2. Native Project Persistence & `.aefxpkg` ZIP (`crates/project-io`, `ADR-005`, `ADR-010`, `ADR-011`)
 - **Format Native (`.aefx` — JSON versioned `schema_version = 1` + migration table):**
   - Menyimpan `Project`, `AssetRegistry` (dengan relative path + content SHA-256 + original URI), `Compositions`, `TemplateSlots`.
+  - **Keamanan BYOK (`ADR-011`):** API key eksternal dari Settings disimpan terenkripsi di Android Keystore lokal dan **tidak pernah** ditulis ke `.aefx` / `.aefxpkg`.
+- **Home Hub & Multi-Resolution Project Manager (`ADR-010`):**
+  - Proyek lokal diindeks di `HomeScreen` (daftar proyek terakhir, rename/duplicate/delete, import `.aefx`, serta sheet pembuatan proyek baru lintas rasio `9:16`, `16:9`, `1:1`, `4:5`, `21:9`, `Custom` @ `720p/1080p/4K`, `24–60 FPS`).
 - **Portable Bundle (`.aefxpkg` ZIP):** Membungkus `project.aefx` + `media/` + `fonts/` + `manifest.json` (verifikasi integritas ZIP + tolak bundle rusak, mengacu checklist `Open-Motion`).
 - **Auto-Save & Crash Recovery:** Setiap `commit_transaction` menandai dirty; debounce 5 detik menulis atomic temp file → rename `autosave.aefx`.
+- **Optional BYOK Cloud API Adapter (`ADR-011`):** Auto-caption audio (`16kHz` FFmpeg extract → STT endpoint) dan generator preset/subtitle berbasis JSON tervalidasi Rust (1 transaksi Undo), 100% opsional.
 
 ### 9.3. Verification Gate Sprint 06–09 (Exit Fase 2 / `v0.3`)
 - [ ] **Stress Test 15 Menit (ASUS ZenFone Max Pro M1, Android 9, Tier 1):** 40 klip video + 4 track audio + 1 track voiceover + `.srt` subtitle → scrubbing mulus, 0 crash `MediaCodec`, export MP4 1080p selesai 100% dengan A/V drift `< 30ms`.

@@ -200,4 +200,26 @@ object EditorMath {
         val frames = (((clamped % 1_000_000L) * fps.coerceAtLeast(1)) / 1_000_000L)
         return String.format(Locale.US, "%02d:%02d.%02d", mins, secs, frames)
     }
+
+    /**
+     * Computes exact even pixel dimensions (H.264/YUV420-safe) for an aspect ratio & short-edge tier.
+     */
+    fun computeCanvasDimensions(
+        aspectW: Int,
+        aspectH: Int,
+        shortEdgePx: Int,
+    ): Pair<Int, Int> {
+        val aw = aspectW.coerceAtLeast(1)
+        val ah = aspectH.coerceAtLeast(1)
+        val base = (shortEdgePx.coerceIn(16, 2160)) and 1.inv()
+        return if (aw <= ah) {
+            val w = base
+            val h = ((base.toDouble() * ah / aw).roundToLong().toInt().coerceIn(16, 4096)) and 1.inv()
+            w to h
+        } else {
+            val h = base
+            val w = ((base.toDouble() * aw / ah).roundToLong().toInt().coerceIn(16, 4096)) and 1.inv()
+            w to h
+        }
+    }
 }

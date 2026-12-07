@@ -69,3 +69,20 @@ Dokumen ini mengunci seluruh keputusan arsitektur penting agar tidak terjadi *dr
     - **Tier 2 & Tier 3 Verification:** Android Emulator (API 34/35) + community alpha testers saat rilis `v0.1`/`v0.3`.
   - **Single Tracker:** **`docs/milestones.json`** (via `scripts/milestone.py`) adalah **satu-satunya** tracker status proyek. `docs/plan/execution_plan_phase0_to_v1.md` berstatus *superseded* (arsip ringkasan awal).
   - **Tech Debt Fase 0 Tercatat:** `jni_bridge.cpp` saat ini memakai mutex polling loop dan `glGetUniformLocation` per-frame (wajar untuk smoke test M0); wajib di-upgrade menjadi dedicated command queue + cached uniform locations pada **Sprint 04**.
+
+## ADR-010 — Pro-Studio NLE UI/UX Architecture & Anti-AI-Slop Design System
+- **Status:** Accepted (Mandatory)
+- **Konteks:** UI `v0.1.0` sebelumnya berfungsi sebagai shell verifikasi engine (langsung masuk layar edit, tombol teks Material3 standar, simbol Unicode/emoji). Untuk editor video & motion graphics serius, alur kerja & bahasa visual harus presisi, lega, dan bebas estetika generik.
+- **Keputusan:**
+  1. **App Navigation Hub:** Entry point aplikasi adalah **Home Hub** (3 tab: `Projects`, `Presets`, `Settings`) dengan aksi utama **`New Project`** (sheet multi-rasio `9:16`, `16:9`, `1:1`, `4:5`, `21:9`, `Custom`; resolusi `720p`/`1080p`/`4K`; FPS `24/25/30/60`; warna background) serta **`Import .aefx`**, bukan langsung membuka layar editing kosong.
+  2. **Editor Ergonomics:** Layar `EditorScreen` memakai **Top Studio Bar ringkas** (`Back` auto-save + slot Breadcrumb Pre-comp + `Undo/Redo` + `Export`), **Viewport luas**, **Transport Strip terpisah** (`Timecode`, `Play/Pause`, `Magnetic`), **UnifiedTimeline**, dan **Contextual Bottom Action Dock (`56dp`) + Collapsible Tool Panel** yang hanya muncul saat user membuka tool tertentu.
+  3. **Zero Emoji & Custom Geometric Vector Icons:** **DILARANG keras** menggunakan emoji atau simbol teks Unicode (`▶`, `⏸`, `↶`, `↷`, `✕`, `↑`, `↓`, `◆`, `◇`, `●`, `✨`, dsb.) di seluruh komponen UI aplikasi. Seluruh ikon wajib berupa `ImageVector` geometris custom yang tajam (`StudioIcons.kt`).
+  4. **Anti-AI-Slop Aesthetic:** Gunakan palet dark-graphite netral (`#090A0D`–`#1B1F27`) dengan custom `ColorScheme` yang menimpa ungu default Material3, border hairline `1dp`, radius sudut teknikal `4dp–8dp`, tanpa gradien neon ungu-pink, tanpa kartu glassmorphism berlebihan, dan tanpa copywriting gimmick.
+
+## ADR-011 — Optional BYOK (Bring Your Own Key) Cloud API Adapter (`feature-ai`)
+- **Status:** Accepted
+- **Konteks:** `ADR-008` mengecualikan *On-Device Heavy AI* (bobot model ratusan MB/GB) dari `v1.0` agar APK tetap ramping dan stabil di perangkat Tier 1 RAM 3 GB. Namun otomasi berbasis API eksternal yang ringan (auto-caption, preset/motion JSON assistant) sangat bernilai bila bersifat 100% opsional tanpa vendor lock-in.
+- **Keputusan:**
+  1. **Zero-Bloat BYOK Adapter:** Dukung adapter HTTP ringan dengan protokol standar (**OpenAI-Compatible** `Base URL + API Key + Model` yang mencakup OpenAI, Groq, OpenRouter, DeepSeek, Mistral, hingga Ollama self-hosted; serta **Google Gemini** native endpoint).
+  2. **Isolasi Keamanan & Privasi:** API Key wajib dienkripsi lokal menggunakan **Android Keystore (`AES/GCM/NoPadding`)** dan **DILARANG** pernah diserialisasi ke dalam file `.aefx`, `.aefxpkg`, atau `.aefxpreset`. Bila fitur dinonaktifkan/key kosong, tidak ada permintaan jaringan, tidak ada banner promosi, dan seluruh editor bekerja 100% offline.
+  3. **Rust Validation & 1-Tap Undo:** Seluruh output dari API adapter (mis. cue subtitle `.srt` atau batch perintah/preset JSON) wajib melewati validasi schema deterministik di Rust dan dieksekusi sebagai **1 transaksi `HistoryManager`** sehingga selalu bisa dibatalkan dengan 1× `Undo`.

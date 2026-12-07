@@ -17,75 +17,80 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import id.ryzaru.effect.editor.ui.AetherStudioTheme
+import id.ryzaru.effect.editor.ui.StudioButton
+import id.ryzaru.effect.editor.ui.StudioColors
 import java.io.File
 
 class CrashActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
+        run {
+            val voidArgb = StudioColors.BgVoid.toArgb()
+            window.statusBarColor = voidArgb
+            window.navigationBarColor = voidArgb
+        }
         val stacktrace = intent.getStringExtra(EXTRA_STACKTRACE)
             ?: runCatching { File(filesDir, "last_crash.txt").readText() }
                 .getOrDefault("No crash stacktrace available.")
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0E1016)) {
+            AetherStudioTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = StudioColors.BgCanvas) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
                             text = "AetherFX Crash Report (Offline)",
-                            color = Color(0xFFFF6B6B),
-                            style = MaterialTheme.typography.titleMedium
+                            color = StudioColors.AccentDanger,
+                            style = MaterialTheme.typography.titleMedium,
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Button(
+                            StudioButton(
+                                text = "Copy Crash Log",
+                                primary = true,
                                 onClick = {
                                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("AetherFX Crash Log", stacktrace))
                                     Toast.makeText(this@CrashActivity, "Crash log copied", Toast.LENGTH_SHORT).show()
-                                }
-                            ) {
-                                Text("Copy Crash Log")
-                            }
-                            OutlinedButton(
+                                },
+                            )
+                            StudioButton(
+                                text = "Restart App",
                                 onClick = {
                                     val restart = Intent(this@CrashActivity, MainActivity::class.java).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                                     }
                                     startActivity(restart)
                                     finish()
-                                }
-                            ) {
-                                Text("Restart App")
-                            }
+                                },
+                            )
                         }
                         Text(
                             text = stacktrace,
-                            color = Color(0xFFE2E8F0),
+                            color = StudioColors.TextPrimary,
                             fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .background(Color(0xFF161B26))
+                                .background(StudioColors.BgPanel)
                                 .padding(12.dp)
-                                .verticalScroll(rememberScrollState())
+                                .verticalScroll(rememberScrollState()),
                         )
                     }
                 }

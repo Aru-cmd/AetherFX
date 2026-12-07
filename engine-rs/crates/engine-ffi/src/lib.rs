@@ -558,4 +558,54 @@ mod tests {
             engine_destroy(raw_handle);
         }
     }
+
+    #[test]
+    fn aefx_project_create_export_and_load_roundtrip() {
+        let ui = AetherEngine::new();
+        ui.create_project(
+            "Studio Demo".to_owned(),
+            1920,
+            1080,
+            60,
+            1,
+            RgbaDto {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+            false,
+        );
+        let root = ui.get_root_comp_id();
+        ui.dispatch_command(UiEditCommand::AddSolidLayer {
+            comp_id: root,
+            name: "Plate".to_owned(),
+            track_index: 0,
+            in_point_us: 0,
+            out_point_us: 2_000_000,
+            color: RgbaDto {
+                r: 0.2,
+                g: 0.4,
+                b: 0.8,
+                a: 1.0,
+            },
+        })
+        .unwrap();
+
+        let json = ui.export_project_aefx_json().unwrap();
+        assert!(json.contains("\"Studio Demo\""));
+
+        ui.reset_project(1080, 1920, 30, 1);
+        assert_eq!(ui.get_project_title(), "Untitled Project");
+
+        ui.load_project_aefx_json(json).unwrap();
+        assert_eq!(ui.get_project_title(), "Studio Demo");
+        let loaded_root = ui.get_root_comp_id();
+        let tl = ui.get_timeline_snapshot(loaded_root).unwrap();
+        assert_eq!(tl.width, 1920);
+        assert_eq!(tl.height, 1080);
+        assert_eq!(tl.fps_num, 60);
+        assert!(!tl.magnetic_primary_track);
+        assert_eq!(tl.layers.len(), 1);
+    }
 }

@@ -6,7 +6,7 @@ use aether_effect_registry::{all_effects, instantiate_default_effect};
 use aether_history::{EditCommand, EditDomainError, HistoryManager};
 use aether_scene_model::{
     uuid_to_key56, AssetKind, EffectParamValue, Layer, LayerSource, MediaAsset, PositionProp,
-    Project, TextAlign, TransformComponent, VideoColorSpace, VideoTransferFunc,
+    Project, TextAlign, TransformComponent, VideoColorSpace, VideoTransferFunc, AEFX_SCHEMA_VERSION,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -168,6 +168,11 @@ pub enum UiEditCommand {
         comp_id: String,
         layer_id: String,
         speed: f64,
+    },
+    SetLayerVisibility {
+        comp_id: String,
+        layer_id: String,
+        visible: bool,
     },
     DeleteLayer {
         comp_id: String,
@@ -629,20 +634,104 @@ impl AetherEngine {
     }
 
     pub fn reset_project(&self, width: i32, height: i32, fps_num: i32, fps_den: i32) -> i64 {
-        let w = width.clamp(16, 4096) as u32;
-        let h = height.clamp(16, 4096) as u32;
+        self.create_project(
+            "Untitled Project".to_owned(),
+            width,
+            height,
+            fps_num,
+            fps_den,
+            RgbaDto {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_project(
+        &self,
+        name: String,
+        width: i32,
+        height: i32,
+        fps_num: i32,
+        fps_den: i32,
+        bg_color: RgbaDto,
+        magnetic_primary_track: bool,
+    ) -> i64 {
+        let w = ((width.clamp(16, 4096) as u32) & !1u32).max(16);
+        let h = ((height.clamp(16, 4096) as u32) & !1u32).max(16);
         let fps = Rational {
             num: i64::from(fps_num.clamp(1, 240)),
             den: i64::from(fps_den.max(1)),
         };
+        let title = if name.trim().is_empty() {
+            "Untitled Project".to_owned()
+        } else {
+            name.trim().to_owned()
+        };
         self.core.audio_store.clear_all();
         self.core
             .mutate(|ctrl| {
-                ctrl.project = Project::new_default("Untitled Project", w, h, fps);
+                let mut project = Project::new_default(title, w, h, fps);
+                let root_id = project.root_comp_id;
+                if let Some(comp) = project.composition_mut(root_id) {
+                    comp.background_color = bg_color.into_arr();
+                    comp.magnetic_primary_track = magnetic_primary_track;
+                }
+                ctrl.project = project;
                 ctrl.history = HistoryManager::default();
                 Ok(())
             })
             .unwrap_or_else(|_| self.get_state_version())
+    }
+
+    pub fn get_project_title(&self) -> String {
+        self.core.snapshot.load().project.name.clone()
+    }
+
+    pub fn set_project_title(&self, title: String) -> i64 {
+        let clean = title.trim().to_owned();
+        if clean.is_empty() {
+            return self.get_state_version();
+        }
+        self.core
+            .mutate(|ctrl| {
+                ctrl.project.name = clean;
+                Ok(())
+            })
+            .unwrap_or_else(|_| self.get_state_version())
+    }
+
+    pub fn export_project_aefx_json(&self) -> Result<String, EditError> {
+        let snap = self.core.snapshot.load();
+        serde_json::to_string_pretty(&*snap.project).map_err(|err| EditError::Domain {
+            reason: format!("serialize .aefx failed: {err}"),
+        })
+    }
+
+    pub fn load_project_aefx_json(&self, aefx_json: String) -> Result<i64, EditError> {
+        let parsed: Project = serde_json::from_str(&aefx_json).map_err(|err| EditError::Domain {
+            reason: format!("invalid .aefx json: {err}"),
+        })?;
+        if parsed.schema_version == 0 || parsed.schema_version > AEFX_SCHEMA_VERSION {
+            return Err(EditError::Domain {
+                reason: format!("unsupported .aefx schema_version: {}", parsed.schema_version),
+            });
+        }
+        if parsed.root_composition().is_none() {
+            return Err(EditError::Domain {
+                reason: "project missing root composition".to_owned(),
+            });
+        }
+        self.core.audio_store.clear_all();
+        self.core.mutate(|ctrl| {
+            ctrl.project = parsed;
+            ctrl.history = HistoryManager::default();
+            Ok(())
+        })
     }
 
     pub fn get_timeline_snapshot(&self, comp_id: String) -> Result<TimelineReadModel, EditError> {
@@ -1075,6 +1164,15 @@ fn translate_ui_command(
                 new_source: Box::new(new_source),
             })
         }
+        UiEditCommand::SetLayerVisibility {
+            comp_id,
+            layer_id,
+            visible,
+        } => Ok(EditCommand::SetLayerVisibility {
+            comp_id: parse_uuid(&comp_id)?,
+            layer_id: parse_uuid(&layer_id)?,
+            visible,
+        }),
         UiEditCommand::DeleteLayer { comp_id, layer_id } => Ok(EditCommand::DeleteLayer {
             comp_id: parse_uuid(&comp_id)?,
             layer_id: parse_uuid(&layer_id)?,

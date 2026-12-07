@@ -85,7 +85,8 @@
 
 ### ⬜ S09 — TextHAL (FreeType+HarfBuzz+.srt) & Native Project .aefx/.aefxpkg ZIP (`pending`)
 - [ ] FreeType + HarfBuzz GPU text texture renderer + local FontManager + .srt parser
-- [ ] Native .aefx JSON (schema_version) + portable .aefxpkg ZIP + Auto-Save Crash Recovery
+- [ ] Native .aefx JSON (schema_version) + portable .aefxpkg ZIP + Auto-Save Crash Recovery + Home Hub Project Manager
+- [ ] Optional BYOK API Adapter (ADR-011): Keystore-encrypted API key config + STT auto-caption & validated JSON command hook
 
 **Verification Gates:**
 - [ ] **Gate M2.1:** Stress test 15 menit (40 klip + 4 audio + SRT) lancar & export 100% di ASUS Max Pro M1 (Android 9, Tier 1)

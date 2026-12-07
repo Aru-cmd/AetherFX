@@ -2,22 +2,20 @@ package id.ryzaru.effect.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,28 +26,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.ryzaru.effect.bridge.EngineSession
 import id.ryzaru.effect.bridge.uniffi.EffectCatalogEntryDto
 import id.ryzaru.effect.bridge.uniffi.KeyframeSummaryDto
 import id.ryzaru.effect.bridge.uniffi.LayerInspectorReadModel
-import id.ryzaru.effect.bridge.uniffi.RgbaDto
 import id.ryzaru.effect.bridge.uniffi.TimelineReadModel
 import id.ryzaru.effect.bridge.uniffi.UiEditCommand
 import id.ryzaru.effect.bridge.uniffi.UiInterpolation
 import id.ryzaru.effect.bridge.uniffi.Vec3Dto
+import id.ryzaru.effect.editor.ui.StudioBadge
+import id.ryzaru.effect.editor.ui.StudioChip
+import id.ryzaru.effect.editor.ui.StudioColors
+import id.ryzaru.effect.editor.ui.StudioIconButton
+import id.ryzaru.effect.editor.ui.StudioIcons
 import java.util.Locale
 import kotlin.math.abs
 
-enum class InspectorTab {
-    TRANSFORM,
-    EFFECTS,
-    OPACITY,
-    SPEED,
+enum class InspectorTab(val title: String) {
+    TRANSFORM("Transform"),
+    EFFECTS("Effects"),
+    OPACITY("Opacity"),
+    SPEED("Speed"),
 }
 
 enum class QuickEasingPreset(val label: String, val interp: UiInterpolation) {
@@ -61,26 +63,23 @@ enum class QuickEasingPreset(val label: String, val interp: UiInterpolation) {
 }
 
 /**
- * Progressive-Depth Contextual Bottom Inspector v1 (spec_02 §5.3):
- * - No selection: [+ Media] [+ Audio] [+ Text] [+ Solid] [+ Adjust]
- * - Selected layer: [Transform] [Effects (10 Core Shaders)] [Opacity] [Speed] + Keyframe Diamonds (◆)
+ * Collapsible Contextual Studio Tool Panel (ADR-010, spec_02 §5.3):
+ * Opens above the Bottom Action Dock only when a layer & active tool tab are selected.
+ * Uses pure geometric Compose ImageVector icons for all keyframe, reorder, and delete actions.
  */
 @Composable
 fun QuickInspector(
     session: EngineSession,
     timeline: TimelineReadModel,
     playheadUs: Long,
-    selectedInspector: LayerInspectorReadModel?,
+    selectedInspector: LayerInspectorReadModel,
+    activeTab: InspectorTab,
     effectCatalog: List<EffectCatalogEntryDto>,
     activeEasing: QuickEasingPreset,
     onSelectEasing: (QuickEasingPreset) -> Unit,
-    onClearSelection: () -> Unit,
-    onPickVideo: () -> Unit,
-    onPickImage: () -> Unit,
-    onPickAudio: () -> Unit,
+    onClosePanel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var activeTab by remember { mutableStateOf(InspectorTab.TRANSFORM) }
     var sliderTxActive by remember { mutableStateOf(false) }
 
     fun ensureSliderTx(label: String) {
@@ -100,163 +99,52 @@ fun QuickInspector(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF151925))
+            .background(StudioColors.BgPanel),
     ) {
-        HorizontalDivider(color = Color(0xFF283044), thickness = 1.dp)
+        HorizontalDivider(color = StudioColors.BorderStrong, thickness = 1.dp)
 
-        if (selectedInspector == null) {
-            // Unselected Global Add Rail
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Add Layer to Timeline",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val pad = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    val inUs = playheadUs
-                    val outUs = playheadUs + 3_000_000L
-                    val idx = timeline.layers.size + 1
-
-                    OutlinedButton(
-                        contentPadding = pad,
-                        onClick = onPickVideo,
-                    ) { Text("+ Video", fontSize = 12.sp) }
-
-                    OutlinedButton(
-                        contentPadding = pad,
-                        onClick = onPickImage,
-                    ) { Text("+ Image", fontSize = 12.sp) }
-
-                    OutlinedButton(
-                        contentPadding = pad,
-                        onClick = onPickAudio,
-                    ) { Text("+ Audio", fontSize = 12.sp) }
-
-                    OutlinedButton(
-                        contentPadding = pad,
-                        onClick = {
-                            runCatching {
-                                session.uiEngine.dispatchCommand(
-                                    UiEditCommand.AddTextLayer(
-                                        compId = timeline.compId,
-                                        text = "Title $idx",
-                                        trackIndex = 1,
-                                        inPointUs = inUs,
-                                        outPointUs = outUs,
-                                        fontSize = 64f,
-                                        color = RgbaDto(1f, 0.92f, 0.45f, 1f),
-                                    )
-                                )
-                            }
-                        },
-                    ) { Text("+ Text", fontSize = 12.sp) }
-
-                    OutlinedButton(
-                        contentPadding = pad,
-                        onClick = {
-                            runCatching {
-                                val r = if (idx % 2 == 0) 0.95f else 0.30f
-                                val g = if (idx % 2 == 0) 0.40f else 0.65f
-                                val b = if (idx % 2 == 0) 0.60f else 0.98f
-                                session.uiEngine.dispatchCommand(
-                                    UiEditCommand.AddSolidLayer(
-                                        compId = timeline.compId,
-                                        name = "Solid $idx",
-                                        trackIndex = if (timeline.layers.none { it.trackIndex == 0 }) 0 else 1,
-                                        inPointUs = inUs,
-                                        outPointUs = outUs,
-                                        color = RgbaDto(r, g, b, 1f),
-                                    )
-                                )
-                            }
-                        },
-                    ) { Text("+ Solid", fontSize = 12.sp) }
-
-                    OutlinedButton(
-                        contentPadding = pad,
-                        onClick = {
-                            runCatching {
-                                session.uiEngine.dispatchCommand(
-                                    UiEditCommand.AddAdjustmentLayer(
-                                        compId = timeline.compId,
-                                        name = "Adjust $idx",
-                                        trackIndex = 2,
-                                        inPointUs = inUs,
-                                        outPointUs = outUs,
-                                    )
-                                )
-                            }
-                        },
-                    ) { Text("+ Adjust", fontSize = 12.sp) }
-                }
-                Text(
-                    text = "Tap any clip on the timeline to edit Transform, Keyframes & 10 Clean-Room FX.",
-                    color = Color(0xFF64748B),
-                    fontSize = 11.sp,
-                )
-            }
-            return
-        }
-
-        // Layer Selected Contextual Tab Strip
+        // Compact Tool Panel Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF1A2030))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .height(34.dp)
+                .background(StudioColors.BgElevated)
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = selectedInspector.name.take(12),
-                    color = Color(0xFF93C5FD),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(end = 4.dp),
+                    text = selectedInspector.name,
+                    color = StudioColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                TabChip("Transform", activeTab == InspectorTab.TRANSFORM) {
-                    activeTab = InspectorTab.TRANSFORM
-                }
-                TabChip("Effects (${selectedInspector.effects.size})", activeTab == InspectorTab.EFFECTS) {
-                    activeTab = InspectorTab.EFFECTS
-                }
-                TabChip("Opacity", activeTab == InspectorTab.OPACITY) {
-                    activeTab = InspectorTab.OPACITY
-                }
-                TabChip("Speed", activeTab == InspectorTab.SPEED) {
-                    activeTab = InspectorTab.SPEED
-                }
+                StudioBadge(
+                    text = activeTab.title.uppercase(Locale.US),
+                    active = true,
+                    monospace = false,
+                )
             }
-            Text(
-                text = "✕",
-                color = Color(0xFF94A3B8),
-                fontSize = 14.sp,
-                modifier = Modifier
-                    .clickable(onClick = onClearSelection)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            StudioIconButton(
+                icon = StudioIcons.Close,
+                contentDescription = "Close Tool Panel",
+                onClick = onClosePanel,
+                size = 26.dp,
+                iconSize = 15.dp,
+                tint = StudioColors.TextSecondary,
             )
         }
 
-        // Tab Body
+        HorizontalDivider(color = StudioColors.BorderSubtle, thickness = 1.dp)
+
+        // Scrollable Tool Body
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -267,7 +155,6 @@ fun QuickInspector(
         ) {
             when (activeTab) {
                 InspectorTab.TRANSFORM -> {
-                    // Quick Easing Picker + Separate Dimensions Toggle
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -276,24 +163,25 @@ fun QuickInspector(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         for (preset in QuickEasingPreset.entries) {
-                            TabChip(preset.label, preset == activeEasing) {
+                            StudioChip(preset.label, preset == activeEasing) {
                                 onSelectEasing(preset)
                             }
                         }
-                        TabChip(
+                        StudioChip(
                             label = if (selectedInspector.positionSeparated) "XYZ Sep" else "XYZ Comb",
                             selected = selectedInspector.positionSeparated,
-                        ) {
-                            runCatching {
-                                session.uiEngine.dispatchCommand(
-                                    UiEditCommand.SetSeparatedPosition(
-                                        compId = timeline.compId,
-                                        layerId = selectedInspector.layerId,
-                                        separated = !selectedInspector.positionSeparated,
+                            onClick = {
+                                runCatching {
+                                    session.uiEngine.dispatchCommand(
+                                        UiEditCommand.SetSeparatedPosition(
+                                            compId = timeline.compId,
+                                            layerId = selectedInspector.layerId,
+                                            separated = !selectedInspector.positionSeparated,
+                                        )
                                     )
-                                )
-                            }
-                        }
+                                }
+                            },
+                        )
                     }
 
                     val posKfAtPlayhead = findKeyframeAt(selectedInspector.positionKeyframes, playheadUs)
@@ -423,7 +311,7 @@ fun QuickInspector(
 
                     InspectorSliderRow(
                         label = "Rot Z",
-                        valueText = String.format(Locale.US, "%.0f°", selectedInspector.rotation.z),
+                        valueText = String.format(Locale.US, "%.0f deg", selectedInspector.rotation.z),
                         value = selectedInspector.rotation.z.coerceIn(-360f, 360f),
                         range = -360f..360f,
                         hasKeyframeAtPlayhead = rotKfAtPlayhead != null,
@@ -462,7 +350,7 @@ fun QuickInspector(
                 }
 
                 InspectorTab.EFFECTS -> {
-                    // 10 Clean-Room Core Shaders Add Rail
+                    // Clean-Room Core GPU Effects Add Rail
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -470,7 +358,7 @@ fun QuickInspector(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (entry in effectCatalog) {
-                            TabChip("+ ${entry.displayName}", selected = false) {
+                            StudioChip("+ ${entry.displayName}", selected = false) {
                                 runCatching {
                                     session.uiEngine.dispatchCommand(
                                         UiEditCommand.AddLayerEffect(
@@ -486,8 +374,8 @@ fun QuickInspector(
 
                     if (selectedInspector.effects.isEmpty()) {
                         Text(
-                            text = "No effects on this layer. Tap any core shader above to stack it.",
-                            color = Color(0xFF64748B),
+                            text = "No effects applied. Select any GPU shader above to stack on this layer.",
+                            color = StudioColors.TextMuted,
                             fontSize = 11.sp,
                         )
                     }
@@ -498,7 +386,8 @@ fun QuickInspector(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF1D2335))
+                                .background(StudioColors.BgElevated)
+                                .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(6.dp))
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -509,54 +398,57 @@ fun QuickInspector(
                             ) {
                                 Text(
                                     text = def?.displayName ?: fx.effectTypeId,
-                                    color = Color(0xFFE2E8F0),
+                                    color = StudioColors.TextPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     if (fxIdx > 0) {
-                                        Text(
-                                            text = "↑",
-                                            color = Color(0xFF93C5FD),
-                                            fontSize = 13.sp,
-                                            modifier = Modifier
-                                                .clickable {
-                                                    runCatching {
-                                                        session.uiEngine.dispatchCommand(
-                                                            UiEditCommand.ReorderLayerEffect(
-                                                                compId = timeline.compId,
-                                                                layerId = selectedInspector.layerId,
-                                                                fromIndex = fxIdx,
-                                                                toIndex = fxIdx - 1,
-                                                            )
+                                        StudioIconButton(
+                                            icon = StudioIcons.ChevronUp,
+                                            contentDescription = "Move Effect Up",
+                                            onClick = {
+                                                runCatching {
+                                                    session.uiEngine.dispatchCommand(
+                                                        UiEditCommand.ReorderLayerEffect(
+                                                            compId = timeline.compId,
+                                                            layerId = selectedInspector.layerId,
+                                                            fromIndex = fxIdx,
+                                                            toIndex = fxIdx - 1,
                                                         )
-                                                    }
+                                                    )
                                                 }
-                                                .padding(horizontal = 4.dp),
+                                            },
+                                            size = 26.dp,
+                                            iconSize = 15.dp,
+                                            tint = StudioColors.TextSecondary,
                                         )
                                     }
                                     if (fxIdx < selectedInspector.effects.lastIndex) {
-                                        Text(
-                                            text = "↓",
-                                            color = Color(0xFF93C5FD),
-                                            fontSize = 13.sp,
-                                            modifier = Modifier
-                                                .clickable {
-                                                    runCatching {
-                                                        session.uiEngine.dispatchCommand(
-                                                            UiEditCommand.ReorderLayerEffect(
-                                                                compId = timeline.compId,
-                                                                layerId = selectedInspector.layerId,
-                                                                fromIndex = fxIdx,
-                                                                toIndex = fxIdx + 1,
-                                                            )
+                                        StudioIconButton(
+                                            icon = StudioIcons.ChevronDown,
+                                            contentDescription = "Move Effect Down",
+                                            onClick = {
+                                                runCatching {
+                                                    session.uiEngine.dispatchCommand(
+                                                        UiEditCommand.ReorderLayerEffect(
+                                                            compId = timeline.compId,
+                                                            layerId = selectedInspector.layerId,
+                                                            fromIndex = fxIdx,
+                                                            toIndex = fxIdx + 1,
                                                         )
-                                                    }
+                                                    )
                                                 }
-                                                .padding(horizontal = 4.dp),
+                                            },
+                                            size = 26.dp,
+                                            iconSize = 15.dp,
+                                            tint = StudioColors.TextSecondary,
                                         )
                                     }
                                     Switch(
@@ -574,23 +466,23 @@ fun QuickInspector(
                                             }
                                         },
                                     )
-                                    Text(
-                                        text = "✕",
-                                        color = Color(0xFFFCA5A5),
-                                        fontSize = 13.sp,
-                                        modifier = Modifier
-                                            .clickable {
-                                                runCatching {
-                                                    session.uiEngine.dispatchCommand(
-                                                        UiEditCommand.RemoveLayerEffect(
-                                                            compId = timeline.compId,
-                                                            layerId = selectedInspector.layerId,
-                                                            effectId = fx.effectId,
-                                                        )
+                                    StudioIconButton(
+                                        icon = StudioIcons.Trash,
+                                        contentDescription = "Remove Effect",
+                                        onClick = {
+                                            runCatching {
+                                                session.uiEngine.dispatchCommand(
+                                                    UiEditCommand.RemoveLayerEffect(
+                                                        compId = timeline.compId,
+                                                        layerId = selectedInspector.layerId,
+                                                        effectId = fx.effectId,
                                                     )
-                                                }
+                                                )
                                             }
-                                            .padding(horizontal = 4.dp),
+                                        },
+                                        size = 26.dp,
+                                        iconSize = 14.dp,
+                                        tint = StudioColors.AccentDanger,
                                     )
                                 }
                             }
@@ -708,7 +600,7 @@ fun QuickInspector(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (preset in listOf(0.5f, 1.0f, 1.5f, 2.0f)) {
-                            TabChip("${preset}x", abs(spd - preset) < 0.05f) {
+                            StudioChip("${preset}x", abs(spd - preset) < 0.05f) {
                                 runCatching {
                                     session.uiEngine.dispatchCommand(
                                         UiEditCommand.SetLayerSpeed(
@@ -727,9 +619,10 @@ fun QuickInspector(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Speed",
-                            color = Color(0xFFCBD5E1),
+                            text = "Rate",
+                            color = StudioColors.TextSecondary,
                             fontSize = 11.sp,
+                            modifier = Modifier.width(44.dp),
                         )
                         Slider(
                             value = spd,
@@ -747,11 +640,12 @@ fun QuickInspector(
                             },
                             onValueChangeFinished = { finishSliderTx() },
                             valueRange = 0.25f..4.0f,
+                            colors = studioSliderColors(),
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = String.format(Locale.US, "%.2fx", spd),
-                            color = Color(0xFFE2E8F0),
+                            color = StudioColors.TextPrimary,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                         )
@@ -759,33 +653,6 @@ fun QuickInspector(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TabChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0xFF2563EB) else Color(0xFF232A3B))
-            .border(
-                width = 1.dp,
-                color = if (selected) Color(0xFF60A5FA) else Color(0xFF334155),
-                shape = RoundedCornerShape(12.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
     }
 }
 
@@ -807,35 +674,44 @@ private fun InspectorSliderRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = if (hasKeyframeAtPlayhead) "◆" else "◇",
-            color = if (hasKeyframeAtPlayhead) Color(0xFFFBBF24) else Color(0xFF94A3B8),
-            fontSize = 16.sp,
-            modifier = Modifier
-                .clickable(onClick = onToggleKeyframe)
-                .padding(horizontal = 4.dp),
+        StudioIconButton(
+            icon = if (hasKeyframeAtPlayhead) StudioIcons.KeyframeFilled else StudioIcons.KeyframeOutline,
+            contentDescription = if (hasKeyframeAtPlayhead) "Remove Keyframe" else "Add Keyframe",
+            onClick = onToggleKeyframe,
+            size = 26.dp,
+            iconSize = 14.dp,
+            tint = if (hasKeyframeAtPlayhead) StudioColors.AccentAmber else StudioColors.TextMuted,
         )
         Text(
             text = label,
-            color = Color(0xFFCBD5E1),
+            color = StudioColors.TextSecondary,
             fontSize = 11.sp,
-            modifier = Modifier.padding(end = 2.dp),
+            maxLines = 1,
+            modifier = Modifier.width(52.dp),
         )
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
             valueRange = range,
+            colors = studioSliderColors(),
             modifier = Modifier.weight(1f),
         )
         Text(
             text = valueText,
-            color = Color(0xFFE2E8F0),
+            color = StudioColors.TextPrimary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
         )
     }
 }
+
+@Composable
+private fun studioSliderColors() = SliderDefaults.colors(
+    thumbColor = StudioColors.TextPrimary,
+    activeTrackColor = StudioColors.AccentBlue,
+    inactiveTrackColor = StudioColors.BorderStrong,
+)
 
 private fun findKeyframeAt(
     keyframes: List<KeyframeSummaryDto>,

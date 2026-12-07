@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,13 +34,14 @@ import id.ryzaru.effect.bridge.uniffi.LayerInspectorReadModel
 import id.ryzaru.effect.bridge.uniffi.UiEditCommand
 import id.ryzaru.effect.bridge.uniffi.UiInterpolation
 import id.ryzaru.effect.bridge.uniffi.Vec3Dto
+import id.ryzaru.effect.editor.ui.StudioColors
 import kotlin.math.abs
 
 /**
- * Preview Viewport (spec_02 §5.1):
+ * Preview Viewport (spec_02 §5.1, ADR-010):
  * - Hosts GPU SurfaceView bound to C++20 RenderHAL (`EngineSession`)
- * - Draws Compose gizmo bounding box, 4 corner scale handles, rotation handle, anchor crosshair,
- *   and ±8dp magnetic snap guides.
+ * - Draws precision bounding box, 4 corner scale handles, rotation handle, anchor crosshair,
+ *   and magnetic snap guides.
  * - Coalesces touch drag / pinch / rotate into a single Rust History transaction.
  */
 @Composable
@@ -71,8 +71,8 @@ fun ViewportCanvas(
 
     Box(
         modifier = modifier
-            .background(Color(0xFF0A0C12))
-            .onSizeChanged { surfaceSize = it }
+            .background(StudioColors.BgVoid)
+            .onSizeChanged { surfaceSize = it },
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -102,7 +102,7 @@ fun ViewportCanvas(
                         }
                     })
                 }
-            }
+            },
         )
 
         // Transparent interactive gizmo + snap guide overlay
@@ -226,7 +226,7 @@ fun ViewportCanvas(
                             }
                         }
                     }
-                }
+                },
         ) {
             val vp = EditorMath.computeAspectFitViewport(
                 size.width,
@@ -235,20 +235,20 @@ fun ViewportCanvas(
                 compHeight.coerceAtLeast(1).toFloat(),
             )
 
-            // Subtle composition frame border
+            // Precision composition boundary frame
             drawRect(
-                color = Color(0x4494A3B8),
+                color = StudioColors.BorderStrong.copy(alpha = 0.85f),
                 topLeft = Offset(vp.left, vp.top),
                 size = Size(vp.width, vp.height),
                 style = Stroke(width = 1.dp.toPx()),
             )
 
-            // Active snap guide lines (±8dp magnetic alignment)
+            // Active magnetic snap guides
             val dashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
             snappedVerticalCompX?.let { cx ->
                 val sx = EditorMath.compToScreen(cx, 0f, vp).x
                 drawLine(
-                    color = Color(0xFF22D3EE),
+                    color = StudioColors.AccentCyan,
                     start = Offset(sx, vp.top),
                     end = Offset(sx, vp.top + vp.height),
                     strokeWidth = 1.5.dp.toPx(),
@@ -258,7 +258,7 @@ fun ViewportCanvas(
             snappedHorizontalCompY?.let { cy ->
                 val sy = EditorMath.compToScreen(0f, cy, vp).y
                 drawLine(
-                    color = Color(0xFF22D3EE),
+                    color = StudioColors.AccentCyan,
                     start = Offset(vp.left, sy),
                     end = Offset(vp.left + vp.width, sy),
                     strokeWidth = 1.5.dp.toPx(),
@@ -293,18 +293,18 @@ fun ViewportCanvas(
             val topMid = Offset((tl.x + tr.x) * 0.5f, (tl.y + tr.y) * 0.5f)
             val anchorScreen = EditorMath.compToScreen(px, py, vp).let { Offset(it.x, it.y) }
 
-            val boxColor = Color(0xFF60A5FA)
-            val strokeW = 1.75.dp.toPx()
+            val boxColor = StudioColors.AccentBlue
+            val strokeW = 1.5.dp.toPx()
             drawLine(boxColor, tl, tr, strokeWidth = strokeW)
             drawLine(boxColor, tr, br, strokeWidth = strokeW)
             drawLine(boxColor, br, bl, strokeWidth = strokeW)
             drawLine(boxColor, bl, tl, strokeWidth = strokeW)
 
             // 4 corner scale handles
-            val handleRadius = 5.5.dp.toPx()
+            val handleRadius = 5.dp.toPx()
             for (corner in listOf(tl, tr, br, bl)) {
-                drawCircle(Color(0xFF0F172A), radius = handleRadius, center = corner)
-                drawCircle(boxColor, radius = handleRadius, center = corner, style = Stroke(2.dp.toPx()))
+                drawCircle(StudioColors.BgVoid, radius = handleRadius, center = corner)
+                drawCircle(boxColor, radius = handleRadius, center = corner, style = Stroke(1.8.dp.toPx()))
             }
 
             // Rotation stem & handle above top edge
@@ -313,24 +313,24 @@ fun ViewportCanvas(
             val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
             val stemLen = 22.dp.toPx()
             val rotHandle = Offset(topMid.x + (dx / len) * stemLen, topMid.y + (dy / len) * stemLen)
-            drawLine(boxColor, topMid, rotHandle, strokeWidth = 1.5.dp.toPx())
-            drawCircle(Color(0xFFF59E0B), radius = 5.dp.toPx(), center = rotHandle)
+            drawLine(boxColor, topMid, rotHandle, strokeWidth = 1.4.dp.toPx())
+            drawCircle(StudioColors.AccentAmber, radius = 4.5.dp.toPx(), center = rotHandle)
 
             // Anchor point crosshair
             val cross = 7.dp.toPx()
-            val anchorColor = Color(0xFFF43F5E)
-            drawCircle(anchorColor, radius = 4.dp.toPx(), center = anchorScreen, style = Stroke(1.5.dp.toPx()))
+            val anchorColor = StudioColors.AccentDanger
+            drawCircle(anchorColor, radius = 3.8.dp.toPx(), center = anchorScreen, style = Stroke(1.4.dp.toPx()))
             drawLine(
                 anchorColor,
                 Offset(anchorScreen.x - cross, anchorScreen.y),
                 Offset(anchorScreen.x + cross, anchorScreen.y),
-                strokeWidth = 1.5.dp.toPx(),
+                strokeWidth = 1.4.dp.toPx(),
             )
             drawLine(
                 anchorColor,
                 Offset(anchorScreen.x, anchorScreen.y - cross),
                 Offset(anchorScreen.x, anchorScreen.y + cross),
-                strokeWidth = 1.5.dp.toPx(),
+                strokeWidth = 1.4.dp.toPx(),
             )
         }
     }
