@@ -61,6 +61,8 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           export ANDROID_NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
           bash scripts/build_ffmpeg_android.sh
+          # Strip Oboe sample apps/tests so gradle/actions/setup-gradle wrapper validator ignores them
+          rm -rf third_party/prebuilt/oboe/apps third_party/prebuilt/oboe/samples third_party/prebuilt/oboe/tests
 
       - name: Save Prebuilt FFmpeg + x264 + Google Oboe Cache
         if: steps.prebuilt-cache.outputs.cache-hit != 'true'
