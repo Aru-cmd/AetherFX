@@ -2,7 +2,7 @@
 
 > **Package ID:** `id.ryzaru.effect` | **Min SDK:** `28 (Android 9+)` | **License:** `GPL-3.0`
 > **Active Focus:** Milestone **`M2`** · Sprint **`S07`**
-> **Overall Sprints:** `[#####-----------] 33% (6/18)` · **Verification Gates:** `[####------------] 25% (4/16)`
+> **Overall Sprints:** `[#####-----------] 33% (6/18)` · **Verification Gates:** `[#######---------] 44% (7/16)`
 
 *(Auto-generated from `docs/milestones.json` via `python3 scripts/milestone.py render` — jangan edit manual.)*
 
@@ -13,7 +13,7 @@
 | ID | Versi | Milestone | Sprints | Gates | Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **M0** | `v0.0-alpha` | Pondasi Monorepo Hybrid, C-ABI, RenderHAL GLES3 & CI | `2/2` | `4/4` | [`spec_01_foundation_abi_hal.md`](plan/spec_01_foundation_abi_hal.md) |
-| **M1** | `v0.1` | MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End) | `4/4` | `0/3` | [`spec_02_scene_graph_animation.md`](plan/spec_02_scene_graph_animation.md) |
+| **M1** | `v0.1` | MVP Vertical Slice Hybrid (Jiwa 3-in-1 End-to-End) | `4/4` | `3/3` | [`spec_02_scene_graph_animation.md`](plan/spec_02_scene_graph_animation.md) |
 | **M2** | `v0.3` | Porsi KineMaster (NLE Video Panjang, Audio Studio & Text Pro) | `0/3` | `0/2` | [`spec_03_media_audio_export.md`](plan/spec_03_media_audio_export.md) |
 | **M3** | `v0.5` | Porsi Alight Motion Core (Graph Editor, Text Animator, Compositing & 60+ Clean-Room Shaders) | `0/4` | `0/2` | [`spec_04_motion_compositing_presets.md`](plan/spec_04_motion_compositing_presets.md) |
 | **M4** | `v0.7` | Porsi CapCut (1-Tap .aefxpreset, Transitions, Templates & Speed Curves) | `0/1` | `0/2` | [`spec_04_motion_compositing_presets.md`](plan/spec_04_motion_compositing_presets.md) |
@@ -68,9 +68,9 @@
 - [x] Foreground ExportService (mediaProcessing FGS API 35): Surface-to-AMediaCodec H.264/HEVC + libx264 fallback
 
 **Verification Gates:**
-- [ ] **Gate M1.1:** Edit 2 video + 1 gambar + 1 musik + keyframe Bezier + 3 FX + export MP4 sukses
-- [ ] **Gate M1.2:** Preview dan Export MP4 100% WYSIWYG secara visual
-- [ ] **Gate M1.3:** A/V sync drift < 30ms pada klip berdurasi 3 menit
+- [x] **Gate M1.1:** Edit 2 video + 1 gambar + 1 musik + keyframe Bezier + 3 FX + export MP4 sukses
+- [x] **Gate M1.2:** Preview dan Export MP4 100% WYSIWYG secara visual
+- [x] **Gate M1.3:** A/V sync drift < 30ms pada klip berdurasi 3 menit
 
 ## M2 (Fase 2 · `v0.3`) — Porsi KineMaster (NLE Video Panjang, Audio Studio & Text Pro)
 **Progress:** `[----------------] 0% (0/3)` · **Spec:** [`docs/plan/spec_03_media_audio_export.md`](../docs/plan/spec_03_media_audio_export.md)

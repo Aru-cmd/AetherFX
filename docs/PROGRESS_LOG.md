@@ -18,3 +18,6 @@
 - **[2026-12-06 21:59]** Sprint `S05` (UnifiedTimeline Compose v1, Viewport Gizmos & QuickInspector) → **`done`** — Completed feature-editor Compose v1 (ViewportCanvas gizmos + ±8dp snap guides, UnifiedTimeline 60fps sticky ruler/trim/split/Magnetic Mode, QuickInspector keyframe diamond/easing presets/10 FX stack) & EditorMathTest; CI runs 47663843005 (46 Rust tests + Mesa GLES3), 47663501449 (HAL ASan/UBSan), 47663842981 (Gradle unit tests + 16KB APK) all green
 - **[2026-12-06 22:24]** Sprint `S06` (MediaHAL Zero-Copy + HDR Tone-Map, Oboe Audio Master Clock & WYSIWYG ExportService) → **`in_progress`** — Starting S06: MediaHAL Zero-Copy + HDR Tone-Map, Oboe Master Clock + audio-dsp, and WYSIWYG ExportService
 - **[2026-12-07 08:40]** Sprint `S06` (MediaHAL Zero-Copy + HDR Tone-Map, Oboe Audio Master Clock & WYSIWYG ExportService) → **`done`** — Completed S06 (v0.1.0): FFmpeg+AMediaCodec Zero-Copy OES + HDR Tone-Map, Oboe Master Clock + audio-dsp, and WYSIWYG ExportService (all 3 CI pipelines green)
+- **[2026-12-07 16:28]** Gate `M1.1` (Edit 2 video + 1 gambar + 1 musik + keyframe Bezier + 3 FX + export MP4 sukses) → **`done`**
+- **[2026-12-07 16:28]** Gate `M1.2` (Preview dan Export MP4 100% WYSIWYG secara visual) → **`done`**
+- **[2026-12-07 16:28]** Gate `M1.3` (A/V sync drift < 30ms pada klip berdurasi 3 menit) → **`done`**

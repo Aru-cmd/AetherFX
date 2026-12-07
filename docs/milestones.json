@@ -114,17 +114,17 @@
         {
           "id": 1,
           "text": "Edit 2 video + 1 gambar + 1 musik + keyframe Bezier + 3 FX + export MP4 sukses",
-          "done": false
+          "done": true
         },
         {
           "id": 2,
           "text": "Preview dan Export MP4 100% WYSIWYG secara visual",
-          "done": false
+          "done": true
         },
         {
           "id": 3,
           "text": "A/V sync drift < 30ms pada klip berdurasi 3 menit",
-          "done": false
+          "done": true
         }
       ]
     },
