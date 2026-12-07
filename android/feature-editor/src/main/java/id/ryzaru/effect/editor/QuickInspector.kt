@@ -163,9 +163,11 @@ fun QuickInspector(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         for (preset in QuickEasingPreset.entries) {
-                            StudioChip(preset.label, preset == activeEasing) {
-                                onSelectEasing(preset)
-                            }
+                            StudioChip(
+                                label = preset.label,
+                                selected = preset == activeEasing,
+                                onClick = { onSelectEasing(preset) },
+                            )
                         }
                         StudioChip(
                             label = if (selectedInspector.positionSeparated) "XYZ Sep" else "XYZ Comb",
@@ -358,17 +360,21 @@ fun QuickInspector(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (entry in effectCatalog) {
-                            StudioChip("+ ${entry.displayName}", selected = false) {
-                                runCatching {
-                                    session.uiEngine.dispatchCommand(
-                                        UiEditCommand.AddLayerEffect(
-                                            compId = timeline.compId,
-                                            layerId = selectedInspector.layerId,
-                                            effectTypeId = entry.effectTypeId,
+                            StudioChip(
+                                label = "+ ${entry.displayName}",
+                                selected = false,
+                                onClick = {
+                                    runCatching {
+                                        session.uiEngine.dispatchCommand(
+                                            UiEditCommand.AddLayerEffect(
+                                                compId = timeline.compId,
+                                                layerId = selectedInspector.layerId,
+                                                effectTypeId = entry.effectTypeId,
+                                            )
                                         )
-                                    )
-                                }
-                            }
+                                    }
+                                },
+                            )
                         }
                     }
 
@@ -600,17 +606,21 @@ fun QuickInspector(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (preset in listOf(0.5f, 1.0f, 1.5f, 2.0f)) {
-                            StudioChip("${preset}x", abs(spd - preset) < 0.05f) {
-                                runCatching {
-                                    session.uiEngine.dispatchCommand(
-                                        UiEditCommand.SetLayerSpeed(
-                                            compId = timeline.compId,
-                                            layerId = selectedInspector.layerId,
-                                            speed = preset.toDouble(),
+                            StudioChip(
+                                label = "${preset}x",
+                                selected = abs(spd - preset) < 0.05f,
+                                onClick = {
+                                    runCatching {
+                                        session.uiEngine.dispatchCommand(
+                                            UiEditCommand.SetLayerSpeed(
+                                                compId = timeline.compId,
+                                                layerId = selectedInspector.layerId,
+                                                speed = preset.toDouble(),
+                                            )
                                         )
-                                    )
-                                }
-                            }
+                                    }
+                                },
+                            )
                         }
                     }
                     Row(

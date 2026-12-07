@@ -930,21 +930,33 @@ private fun SettingsTabContent(
 
             if (settings.apiProtocol == StudioSettingsState.PROTOCOL_OPENAI_COMPAT) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StudioChip("OpenAI", apiBaseUrl.startsWith("https://api.openai.com")) {
-                        apiBaseUrl = "https://api.openai.com/v1"
-                        apiModel = "gpt-4o-mini"
-                        onUpdateApiConfig(settings.apiEnabled, settings.apiProtocol, apiBaseUrl, apiModel)
-                    }
-                    StudioChip("Groq", apiBaseUrl.startsWith("https://api.groq.com")) {
-                        apiBaseUrl = "https://api.groq.com/openai/v1"
-                        apiModel = "llama-3.3-70b-versatile"
-                        onUpdateApiConfig(settings.apiEnabled, settings.apiProtocol, apiBaseUrl, apiModel)
-                    }
-                    StudioChip("OpenRouter", apiBaseUrl.startsWith("https://openrouter.ai")) {
-                        apiBaseUrl = "https://openrouter.ai/api/v1"
-                        apiModel = "openai/gpt-4o-mini"
-                        onUpdateApiConfig(settings.apiEnabled, settings.apiProtocol, apiBaseUrl, apiModel)
-                    }
+                    StudioChip(
+                        label = "OpenAI",
+                        selected = apiBaseUrl.startsWith("https://api.openai.com"),
+                        onClick = {
+                            apiBaseUrl = "https://api.openai.com/v1"
+                            apiModel = "gpt-4o-mini"
+                            onUpdateApiConfig(settings.apiEnabled, settings.apiProtocol, apiBaseUrl, apiModel)
+                        },
+                    )
+                    StudioChip(
+                        label = "Groq",
+                        selected = apiBaseUrl.startsWith("https://api.groq.com"),
+                        onClick = {
+                            apiBaseUrl = "https://api.groq.com/openai/v1"
+                            apiModel = "llama-3.3-70b-versatile"
+                            onUpdateApiConfig(settings.apiEnabled, settings.apiProtocol, apiBaseUrl, apiModel)
+                        },
+                    )
+                    StudioChip(
+                        label = "OpenRouter",
+                        selected = apiBaseUrl.startsWith("https://openrouter.ai"),
+                        onClick = {
+                            apiBaseUrl = "https://openrouter.ai/api/v1"
+                            apiModel = "openai/gpt-4o-mini"
+                            onUpdateApiConfig(settings.apiEnabled, settings.apiProtocol, apiBaseUrl, apiModel)
+                        },
+                    )
                 }
             }
 

@@ -6,7 +6,8 @@ use aether_effect_registry::{all_effects, instantiate_default_effect};
 use aether_history::{EditCommand, EditDomainError, HistoryManager};
 use aether_scene_model::{
     uuid_to_key56, AssetKind, EffectParamValue, Layer, LayerSource, MediaAsset, PositionProp,
-    Project, TextAlign, TransformComponent, VideoColorSpace, VideoTransferFunc, AEFX_SCHEMA_VERSION,
+    Project, TextAlign, TransformComponent, VideoColorSpace, VideoTransferFunc,
+    AEFX_SCHEMA_VERSION,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -713,12 +714,16 @@ impl AetherEngine {
     }
 
     pub fn load_project_aefx_json(&self, aefx_json: String) -> Result<i64, EditError> {
-        let parsed: Project = serde_json::from_str(&aefx_json).map_err(|err| EditError::Domain {
-            reason: format!("invalid .aefx json: {err}"),
-        })?;
+        let parsed: Project =
+            serde_json::from_str(&aefx_json).map_err(|err| EditError::Domain {
+                reason: format!("invalid .aefx json: {err}"),
+            })?;
         if parsed.schema_version == 0 || parsed.schema_version > AEFX_SCHEMA_VERSION {
             return Err(EditError::Domain {
-                reason: format!("unsupported .aefx schema_version: {}", parsed.schema_version),
+                reason: format!(
+                    "unsupported .aefx schema_version: {}",
+                    parsed.schema_version
+                ),
             });
         }
         if parsed.root_composition().is_none() {
