@@ -894,11 +894,12 @@ mod tests {
         let recent_key = uuid_to_key56(recent_clip.id);
 
         let root_id = project.root_comp_id;
-        project
-            .composition_mut(root_id)
-            .unwrap()
-            .layers
-            .extend([far_idle, prewarm_rev, active_clip, recent_clip]);
+        project.composition_mut(root_id).unwrap().layers.extend([
+            far_idle,
+            prewarm_rev,
+            active_clip,
+            recent_clip,
+        ]);
 
         let comp = project.root_composition().unwrap();
         let mut out = [ActiveVideoRequest::default(); 8];

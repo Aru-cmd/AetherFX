@@ -702,7 +702,9 @@ mod tests {
         }
 
         ui.undo().unwrap();
-        let insp_after_undo = ui.get_layer_inspector(imported.layer_id, 2_500_000).unwrap();
+        let insp_after_undo = ui
+            .get_layer_inspector(imported.layer_id, 2_500_000)
+            .unwrap();
         assert!(!insp_after_undo.reversed);
     }
 }
