@@ -9,3 +9,6 @@ aether-core-types = { path = "../core-types" }
 aether-effect-registry = { path = "../effect-registry" }
 aether-scene-model = { path = "../scene-model" }
 glam.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true
